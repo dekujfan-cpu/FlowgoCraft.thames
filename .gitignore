@@ -1,0 +1,19 @@
+# Rust build artifacts
+/target/
+
+# File di riferimento originali e materiali scolastici da non tracciare
+*.exe
+*.application
+*.exe.config
+*.exe.manifest
+*.pdf
+saveweb2zip-*.zip
+Tecnologie Informatiche*.zip
+algoritmi*.zip
+
+# Cartelle temporanee ed editor
+_tmp_*/
+_ref_*/
+*.swp
+*~
+.DS_Store
