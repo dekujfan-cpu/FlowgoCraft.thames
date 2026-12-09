@@ -7,11 +7,20 @@ use crate::model::{
     StmtKind, TurnDirection, VarType,
 };
 use crate::theme::{load_all_palettes, mix_color, parse_schemes_from_zip_bytes, Palette};
+use crate::updater::{self, ReleaseInfo, CURRENT_VERSION};
 use eframe::egui::{self, Align2, Color32, FontId, Id, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
+
+const APP_ICON_RGBA: &[u8] = include_bytes!("../packaging/icon_64.rgba");
+
+enum UpdateMsg {
+    Checked(Result<Option<ReleaseInfo>, String>),
+    Installed(Result<(), String>),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum ExecutionSpeed {
@@ -83,10 +92,16 @@ struct FunctionEditor {
     error: Option<String>,
 }
 
-pub fn run() -> eframe::Result<()> {
+pub fn run(initial_file: Option<PathBuf>) -> eframe::Result<()> {
+    let icon = egui::IconData {
+        rgba: APP_ICON_RGBA.to_vec(),
+        width: 64,
+        height: 64,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Flowgorithm Rust")
+            .with_title(format!("Flowgorithm Rust v{CURRENT_VERSION}"))
+            .with_icon(std::sync::Arc::new(icon))
             .with_inner_size([1380.0, 860.0])
             .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
@@ -94,7 +109,7 @@ pub fn run() -> eframe::Result<()> {
     eframe::run_native(
         "Flowgorithm Rust",
         options,
-        Box::new(|cc| Ok(Box::new(FlowApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(FlowApp::new(cc, initial_file)))),
     )
 }
 
@@ -148,6 +163,13 @@ pub struct FlowApp {
     show_about: bool,
     show_help: bool,
     show_mcp_info: bool,
+    show_update_modal: bool,
+
+    // Auto-updater GitHub
+    update_rx: Option<Receiver<UpdateMsg>>,
+    available_update: Option<ReleaseInfo>,
+    update_status: String,
+    update_busy: bool,
 
     // Documento e stato
     file_path: Option<PathBuf>,
@@ -156,10 +178,10 @@ pub struct FlowApp {
 }
 
 impl FlowApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>) -> Self {
         let palettes = load_all_palettes();
         let palette = palettes.first().cloned().unwrap_or_else(Palette::classic);
-        let app = Self {
+        let mut app = Self {
             program: Program::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -199,12 +221,106 @@ impl FlowApp {
             show_about: false,
             show_help: false,
             show_mcp_info: false,
+            show_update_modal: false,
+            update_rx: None,
+            available_update: None,
+            update_status: format!("Versione corrente: v{CURRENT_VERSION}"),
+            update_busy: false,
             file_path: None,
             dirty: false,
             status: "Pronto · Clicca su una freccia del diagramma per inserire un'istruzione.".into(),
         };
         app.apply_egui_visuals(&cc.egui_ctx);
+        if let Some(path) = initial_file {
+            if let Err(e) = app.open_path(&path) {
+                app.status = format!("Impossibile aprire il file: {e}");
+            }
+        }
+        // Controllo silenzioso aggiornamenti in background all'avvio
+        app.start_update_check(false);
         app
+    }
+
+    fn start_update_check(&mut self, open_modal: bool) {
+        if open_modal {
+            self.show_update_modal = true;
+        }
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        self.update_status = "Controllo nuove release su GitHub…".into();
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateMsg::Checked(updater::check_for_update()));
+        });
+    }
+
+    fn start_update_install(&mut self) {
+        let Some(info) = self.available_update.clone() else {
+            return;
+        };
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        self.update_status = format!("Download e installazione di {} in corso…", info.version);
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateMsg::Installed(updater::download_and_install(&info)));
+        });
+    }
+
+    fn poll_updater(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.update_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(UpdateMsg::Checked(res)) => {
+                self.update_busy = false;
+                self.update_rx = None;
+                match res {
+                    Ok(Some(info)) => {
+                        self.update_status = format!(
+                            "Nuova versione disponibile: {} (installata: v{CURRENT_VERSION})",
+                            info.version
+                        );
+                        self.status = format!("Aggiornamento {} disponibile su GitHub!", info.version);
+                        self.available_update = Some(info);
+                    }
+                    Ok(None) => {
+                        self.available_update = None;
+                        self.update_status =
+                            format!("Flowgorithm Rust è già aggiornato (v{CURRENT_VERSION}).");
+                    }
+                    Err(e) => {
+                        self.update_status = format!("Controllo aggiornamenti non riuscito: {e}");
+                    }
+                }
+            }
+            Ok(UpdateMsg::Installed(res)) => {
+                self.update_busy = false;
+                self.update_rx = None;
+                match res {
+                    Ok(()) => {
+                        self.update_status = "Aggiornamento installato! Riavvio in corso…".into();
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => {
+                        self.update_status = format!("Errore installazione aggiornamento: {e}");
+                    }
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.update_busy = false;
+                self.update_rx = None;
+            }
+        }
     }
 
     fn apply_egui_visuals(&self, ctx: &egui::Context) {
@@ -885,6 +1001,10 @@ impl FlowApp {
                             self.show_help = true;
                             ui.close();
                         }
+                        if ui.button("Verifica aggiornamenti…").clicked() {
+                            self.start_update_check(true);
+                            ui.close();
+                        }
                         if ui.button("Informazioni su Flowgorithm Rust").clicked() {
                             self.show_about = true;
                             ui.close();
@@ -1081,7 +1201,7 @@ impl FlowApp {
             });
     }
 
-    fn render_status_bar(&self, ctx: &egui::Context) {
+    fn render_status_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("fg_statusbar")
             .frame(
                 egui::Frame::new()
@@ -1091,6 +1211,22 @@ impl FlowApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(&self.status).small());
+                    if let Some(info) = self.available_update.clone() {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(format!("⬆ Aggiorna a {}", info.version))
+                                        .small()
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(Color32::from_rgb(35, 145, 85)),
+                            )
+                            .clicked()
+                        {
+                            self.show_update_modal = true;
+                        }
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Badge lingua "IT" come in picture-3.jpg
                         egui::Frame::new()
@@ -2743,6 +2879,70 @@ impl FlowApp {
                 self.show_mcp_info = false;
             }
         }
+
+        // 9. Aggiornamento automatico collegato a GitHub Releases
+        if self.show_update_modal {
+            let mut open = true;
+            let mut check_now = false;
+            let mut install_now = false;
+            egui::Window::new("Aggiornamenti Flowgorithm Rust")
+                .collapsible(false)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.set_min_width(430.0);
+                    ui.label(format!("Versione installata: v{CURRENT_VERSION}"));
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(&self.update_status).strong());
+                    if let Some(info) = &self.available_update {
+                        ui.add_space(6.0);
+                        ui.label(format!("Pacchetto: {}", info.asset_name));
+                        if !info.notes.trim().is_empty() {
+                            ui.add_space(4.0);
+                            egui::ScrollArea::vertical()
+                                .max_height(140.0)
+                                .show(ui, |ui| {
+                                    ui.label(&info.notes);
+                                });
+                        }
+                        if !info.html_url.is_empty() {
+                            ui.hyperlink_to("Apri release su GitHub", &info.html_url);
+                        }
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(!self.update_busy, egui::Button::new("Ricontrolla"))
+                            .clicked()
+                        {
+                            check_now = true;
+                        }
+                        if self.available_update.is_some()
+                            && ui
+                                .add_enabled(
+                                    !self.update_busy,
+                                    egui::Button::new(
+                                        egui::RichText::new("⬇ Scarica e installa ora")
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(Color32::from_rgb(35, 145, 85)),
+                                )
+                                .clicked()
+                        {
+                            install_now = true;
+                        }
+                    });
+                });
+            if check_now {
+                self.start_update_check(true);
+            }
+            if install_now {
+                self.start_update_install();
+            }
+            if !open {
+                self.show_update_modal = false;
+            }
+        }
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -2792,6 +2992,7 @@ impl FlowApp {
 
 impl eframe::App for FlowApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_updater(ctx);
         self.handle_shortcuts(ctx);
 
         // Avanzamento automatico in base alla velocità selezionata

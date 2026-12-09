@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Flowgorithm Rust
+GenericName=Editor di Diagrammi di Flusso
+Comment=Editor ed esecutore di diagrammi di flusso Flowgorithm (.fprg / .cpp)
+Exec=__EXEC_PATH__ %f
+Icon=flowgorithm-rust
+Terminal=false
+Categories=Development;Education;IDE;
+MimeType=application/x-flowgorithm;
+StartupNotify=true
+StartupWMClass=Flowgorithm Rust
