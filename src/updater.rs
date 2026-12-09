@@ -6,7 +6,7 @@ use std::process::Command;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/nicsolas/flowgorithm-rust/releases/latest";
+    "https://api.github.com/repos/nicsolas/FlowgoCraft/releases/latest";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -192,16 +192,31 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
         if !bin.exists() {
             return Err("Eseguibile flowgocraft non trovato nell'archivio.".into());
         }
-        // Su Linux aggiorna anche l'icona in ~/.local/share/icons se presente
+        // Su Linux aggiorna anche icona (hicolor + pixmaps) e .desktop se presenti
         #[cfg(target_os = "linux")]
         {
-            let icon_src = asset_dir.join("icon.png");
-            if icon_src.exists() {
-                if let Ok(home) = std::env::var("HOME") {
-                    let icon_dir =
-                        PathBuf::from(&home).join(".local/share/icons/hicolor/256x256/apps");
+            if let Ok(home) = std::env::var("HOME") {
+                let home_p = PathBuf::from(&home);
+                let icon_dir = home_p.join(".local/share/icons/hicolor/256x256/apps");
+                let icon_dest = icon_dir.join("flowgocraft.png");
+                let pix_dir = home_p.join(".local/share/pixmaps");
+                let icon_src = asset_dir.join("icon.png");
+                if icon_src.exists() {
                     let _ = fs::create_dir_all(&icon_dir);
-                    let _ = fs::copy(&icon_src, icon_dir.join("flowgocraft.png"));
+                    let _ = fs::copy(&icon_src, &icon_dest);
+                    let _ = fs::create_dir_all(&pix_dir);
+                    let _ = fs::copy(&icon_src, pix_dir.join("flowgocraft.png"));
+                }
+                let desktop_src = asset_dir.join("flowgocraft.desktop");
+                if desktop_src.exists() {
+                    if let Ok(tpl) = fs::read_to_string(&desktop_src) {
+                        let rendered = tpl
+                            .replace("__EXEC_PATH__", &current_exe.display().to_string())
+                            .replace("__ICON_PATH__", &icon_dest.display().to_string());
+                        let app_dir = home_p.join(".local/share/applications");
+                        let _ = fs::create_dir_all(&app_dir);
+                        let _ = fs::write(app_dir.join("flowgocraft.desktop"), rendered);
+                    }
                 }
             }
         }

@@ -4,6 +4,7 @@ mod cpp_import;
 mod eval;
 mod mcp;
 mod model;
+mod settings;
 mod theme;
 mod ui;
 mod updater;

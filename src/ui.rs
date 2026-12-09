@@ -6,6 +6,7 @@ use crate::model::{
     read_text_lossy, ForDirection, Function, InsertLocation, Parameter, Program, Statement,
     StmtKind, TurnDirection, VarType,
 };
+use crate::settings::{AppSettings, CustomPaletteColors};
 use crate::theme::{load_all_palettes, mix_color, parse_schemes_from_zip_bytes, Palette};
 use crate::updater::{self, ReleaseInfo, CURRENT_VERSION};
 use eframe::egui::{self, Align2, Color32, FontId, Id, Pos2, Rect, Sense, Shape, Stroke, Vec2};
@@ -106,6 +107,7 @@ pub fn run(initial_file: Option<PathBuf>, exam_mode: bool) -> eframe::Result<()>
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
+            .with_app_id("flowgocraft")
             .with_icon(std::sync::Arc::new(icon))
             .with_inner_size([1380.0, 860.0])
             .with_min_inner_size([920.0, 600.0]),
@@ -158,6 +160,7 @@ pub struct FlowApp {
     // Temi
     palettes: Vec<Palette>,
     palette: Palette,
+    palette_customized: bool,
     show_theme_picker: bool,
     theme_search: String,
     show_theme_editor: bool,
@@ -175,6 +178,7 @@ pub struct FlowApp {
     show_update_modal: bool,
 
     // Auto-updater GitHub
+    auto_check_updates: bool,
     update_rx: Option<Receiver<UpdateMsg>>,
     available_update: Option<ReleaseInfo>,
     update_status: String,
@@ -188,8 +192,35 @@ pub struct FlowApp {
 
 impl FlowApp {
     fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>, exam_mode: bool) -> Self {
+        let saved = AppSettings::load();
         let palettes = load_all_palettes();
-        let palette = palettes.first().cloned().unwrap_or_else(Palette::classic);
+        let mut palette = palettes
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(&saved.theme_name))
+            .cloned()
+            .unwrap_or_else(|| palettes.first().cloned().unwrap_or_else(Palette::classic));
+        let palette_customized = if let Some(custom) = &saved.custom_colors {
+            custom.apply_to(&mut palette);
+            true
+        } else {
+            false
+        };
+        let speed = match saved.speed_idx {
+            0 => ExecutionSpeed::Instant,
+            1 => ExecutionSpeed::Fast,
+            3 => ExecutionSpeed::Slow,
+            _ => ExecutionSpeed::Normal,
+        };
+        let right_layout = if exam_mode && saved.right_tab_idx == 1 {
+            RightPanelTab::Variables
+        } else {
+            match saved.right_tab_idx {
+                1 => RightPanelTab::Code,
+                2 => RightPanelTab::Turtle,
+                _ => RightPanelTab::Variables,
+            }
+        };
+
         let mut app = Self {
             program: Program::new(),
             undo_stack: Vec::new(),
@@ -197,29 +228,30 @@ impl FlowApp {
             clipboard: None,
             current_func: 0,
             selected_stmt: None,
-            zoom: 1.0,
+            zoom: saved.zoom,
             exam_mode,
             exam_locked: exam_mode,
             interp: None,
             running_auto: false,
             paused: false,
-            speed: ExecutionSpeed::Normal,
+            speed,
             console_input: String::new(),
             console_input_error: None,
             console_focus_needed: false,
-            chat_mode: true,
-            show_right_panel: true,
+            chat_mode: saved.chat_mode,
+            show_right_panel: saved.show_right_panel,
             show_variables: true,
-            show_console: true,
-            show_code: false,
-            show_turtle: false,
-            right_layout: RightPanelTab::Variables,
-            code_lang: CodeLang::Python,
-            code_line_numbers: true,
-            code_colored: true,
-            code_spaced: true,
+            show_console: saved.show_console,
+            show_code: right_layout == RightPanelTab::Code,
+            show_turtle: right_layout == RightPanelTab::Turtle,
+            right_layout,
+            code_lang: saved.code_lang,
+            code_line_numbers: saved.code_line_numbers,
+            code_colored: saved.code_colored,
+            code_spaced: saved.code_spaced,
             palettes,
             palette,
+            palette_customized,
             show_theme_picker: false,
             theme_search: String::new(),
             show_theme_editor: false,
@@ -233,6 +265,7 @@ impl FlowApp {
             show_help: false,
             show_mcp_info: false,
             show_update_modal: false,
+            auto_check_updates: saved.auto_check_updates,
             update_rx: None,
             available_update: None,
             update_status: format!("Versione corrente: v{CURRENT_VERSION}"),
@@ -251,12 +284,62 @@ impl FlowApp {
             if let Err(e) = app.open_path(&path) {
                 app.status = format!("Impossibile aprire il file: {e}");
             }
+        } else if !exam_mode {
+            if let Some(restored) = AppSettings::load_autosave() {
+                let has_stmts = restored.functions.len() > 1 || restored.count_statements(0) > 0;
+                if has_stmts {
+                    app.program = restored;
+                    if let Some(last) = saved.last_file.map(PathBuf::from) {
+                        if last.exists() {
+                            app.file_path = Some(last);
+                        }
+                    }
+                    app.status = "Ultima sessione e aspetto ripristinati automaticamente.".into();
+                }
+            } else if let Some(last) = saved.last_file.map(PathBuf::from) {
+                if last.exists() {
+                    let _ = app.open_path(&last);
+                }
+            }
         }
         // Controllo silenzioso aggiornamenti in background all'avvio (disattivato in Modalità Verifica)
-        if !exam_mode {
+        if !exam_mode && app.auto_check_updates {
             app.start_update_check(false);
         }
         app
+    }
+
+    fn save_settings(&self) {
+        let speed_idx = match self.speed {
+            ExecutionSpeed::Instant => 0,
+            ExecutionSpeed::Fast => 1,
+            ExecutionSpeed::Normal => 2,
+            ExecutionSpeed::Slow => 3,
+        };
+        let right_tab_idx = match self.right_layout {
+            RightPanelTab::Variables => 0,
+            RightPanelTab::Code => 1,
+            RightPanelTab::Turtle => 2,
+        };
+        let settings = AppSettings {
+            theme_name: self.palette.name.clone(),
+            custom_colors: self
+                .palette_customized
+                .then(|| CustomPaletteColors::from_palette(&self.palette)),
+            zoom: self.zoom,
+            speed_idx,
+            chat_mode: self.chat_mode,
+            show_right_panel: self.show_right_panel,
+            show_console: self.show_console,
+            right_tab_idx,
+            code_lang: self.code_lang,
+            code_line_numbers: self.code_line_numbers,
+            code_colored: self.code_colored,
+            code_spaced: self.code_spaced,
+            auto_check_updates: self.auto_check_updates,
+            last_file: self.file_path.as_ref().map(|p| p.display().to_string()),
+        };
+        settings.save();
     }
 
     fn set_exam_mode(&mut self, enabled: bool) {
@@ -397,7 +480,9 @@ impl FlowApp {
     fn set_palette(&mut self, ctx: &egui::Context, p: Palette) {
         self.status = format!("Combinazione di colori: {}", p.name);
         self.palette = p;
+        self.palette_customized = false;
         self.apply_egui_visuals(ctx);
+        self.save_settings();
     }
 
     fn push_undo(&mut self) {
@@ -440,6 +525,8 @@ impl FlowApp {
         self.file_path = None;
         self.dirty = false;
         self.stop_execution();
+        AppSettings::clear_autosave();
+        self.save_settings();
         self.status = "Nuovo diagramma creato (Inizio → Fine).".into();
     }
 
@@ -518,6 +605,10 @@ impl FlowApp {
             self.dirty = false;
             self.status = format!("Aperto: {fname}");
         }
+        if !self.exam_mode {
+            AppSettings::save_autosave(&self.program);
+        }
+        self.save_settings();
         Ok(())
     }
 
@@ -548,6 +639,10 @@ impl FlowApp {
                 Ok(()) => {
                     self.file_path = Some(p.clone());
                     self.dirty = false;
+                    if !self.exam_mode {
+                        AppSettings::save_autosave(&self.program);
+                    }
+                    self.save_settings();
                     self.status = format!(
                         "Salvato: {}",
                         p.file_name().unwrap_or_default().to_string_lossy()
@@ -750,6 +845,9 @@ impl FlowApp {
         self.program.insert_at(self.current_func, loc, stmt);
         self.selected_stmt = Some(id);
         self.stop_execution();
+        if !self.exam_mode {
+            AppSettings::save_autosave(&self.program);
+        }
         self.status = "Istruzione inserita. Fai doppio clic per modificarla.".into();
         if open_editor {
             self.open_stmt_editor(id);
@@ -1136,6 +1234,20 @@ impl FlowApp {
                             }
                         }
                     });
+
+                    // Sezione dedicata Aggiornamenti collegata a GitHub (nascosta in Modalità Verifica)
+                    if !self.exam_mode {
+                        let update_btn_text = if let Some(info) = &self.available_update {
+                            egui::RichText::new(format!("Aggiornamenti (● {})", info.version))
+                                .strong()
+                                .color(Color32::from_rgb(28, 138, 72))
+                        } else {
+                            egui::RichText::new("Aggiornamenti")
+                        };
+                        if ui.button(update_btn_text).clicked() {
+                            self.show_update_modal = true;
+                        }
+                    }
                 });
 
                 ui.separator();
@@ -2565,6 +2677,9 @@ impl FlowApp {
                 stmt.kind = ed.kind;
             }
             self.stop_execution();
+            if !self.exam_mode {
+                AppSettings::save_autosave(&self.program);
+            }
             self.stmt_editor = None;
             self.status = "Proprietà istruzione aggiornate.".into();
         } else if cancel || !open {
@@ -2909,11 +3024,16 @@ impl FlowApp {
                     ui.separator();
                     if ui.button("Ripristina Pastel (Classico)").clicked() {
                         self.palette = Palette::classic();
+                        self.palette_customized = false;
                         changed = true;
                     }
                 });
             if changed {
+                if self.palette != Palette::classic() {
+                    self.palette_customized = true;
+                }
                 self.apply_egui_visuals(ctx);
+                self.save_settings();
             }
             if !open {
                 self.show_theme_editor = false;
@@ -3035,18 +3155,26 @@ impl FlowApp {
             }
         }
 
-        // 9. Aggiornamento automatico collegato a GitHub Releases
+        // 9. Sezione Aggiornamenti collegata a GitHub Releases (nicsolas/FlowgoCraft)
         if self.show_update_modal {
             let mut open = true;
             let mut check_now = false;
             let mut install_now = false;
+            let mut auto_toggled = false;
             egui::Window::new("Aggiornamenti FlowgoCraft")
                 .collapsible(false)
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.set_min_width(430.0);
-                    ui.label(format!("Versione installata: v{CURRENT_VERSION}"));
-                    ui.add_space(4.0);
+                    ui.set_min_width(450.0);
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Versione installata: v{CURRENT_VERSION}"));
+                        ui.separator();
+                        ui.hyperlink_to(
+                            "github.com/nicsolas/FlowgoCraft",
+                            "https://github.com/nicsolas/FlowgoCraft/releases",
+                        );
+                    });
+                    ui.add_space(6.0);
                     ui.label(egui::RichText::new(&self.update_status).strong());
                     if let Some(info) = &self.available_update {
                         ui.add_space(6.0);
@@ -3054,7 +3182,7 @@ impl FlowApp {
                         if !info.notes.trim().is_empty() {
                             ui.add_space(4.0);
                             egui::ScrollArea::vertical()
-                                .max_height(140.0)
+                                .max_height(150.0)
                                 .show(ui, |ui| {
                                     ui.label(&info.notes);
                                 });
@@ -3063,10 +3191,20 @@ impl FlowApp {
                             ui.hyperlink_to("Apri release su GitHub", &info.html_url);
                         }
                     }
+                    ui.add_space(8.0);
+                    if ui
+                        .checkbox(
+                            &mut self.auto_check_updates,
+                            "Controlla aggiornamenti automaticamente all'avvio",
+                        )
+                        .changed()
+                    {
+                        auto_toggled = true;
+                    }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(!self.update_busy, egui::Button::new("Ricontrolla"))
+                            .add_enabled(!self.update_busy, egui::Button::new("Controlla ora"))
                             .clicked()
                         {
                             check_now = true;
@@ -3076,7 +3214,7 @@ impl FlowApp {
                                 .add_enabled(
                                     !self.update_busy,
                                     egui::Button::new(
-                                        egui::RichText::new("⬇ Scarica e installa ora")
+                                        egui::RichText::new("⬇ Scarica e installa aggiornamento")
                                             .strong()
                                             .color(Color32::WHITE),
                                     )
@@ -3088,6 +3226,9 @@ impl FlowApp {
                         }
                     });
                 });
+            if auto_toggled {
+                self.save_settings();
+            }
             if check_now {
                 self.start_update_check(true);
             }
@@ -3148,6 +3289,17 @@ impl FlowApp {
         if zoom_in { self.zoom = (self.zoom + 0.15).min(2.0); }
         if zoom_out { self.zoom = (self.zoom - 0.15).max(0.5); }
         if zoom_rst { self.zoom = 1.0; }
+    }
+}
+
+impl Drop for FlowApp {
+    fn drop(&mut self) {
+        self.save_settings();
+        if !self.exam_mode
+            && (self.program.functions.len() > 1 || self.program.count_statements(0) > 0)
+        {
+            AppSettings::save_autosave(&self.program);
+        }
     }
 }
 
