@@ -49,9 +49,29 @@ pub fn is_newer_version(remote: &str, local: &str) -> bool {
     parse_semver(remote) > parse_semver(local)
 }
 
+fn expected_asset_dir() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "flowgorithm-rust-windows-x86_64"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "flowgorithm-rust-macos-aarch64"
+        } else {
+            "flowgorithm-rust-macos-x86_64"
+        }
+    } else {
+        "flowgorithm-rust-linux-x86_64"
+    }
+}
+
 fn expected_asset_name() -> &'static str {
     if cfg!(target_os = "windows") {
         "flowgorithm-rust-windows-x86_64.zip"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "flowgorithm-rust-macos-aarch64.tar.gz"
+        } else {
+            "flowgorithm-rust-macos-x86_64.tar.gz"
+        }
     } else {
         "flowgorithm-rust-linux-x86_64.tar.gz"
     }
@@ -167,21 +187,22 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
         if !status.success() {
             return Err("Estrazione tar.gz fallita.".into());
         }
-        let bin = tmp_dir
-            .join("flowgorithm-rust-linux-x86_64")
-            .join("flowgorithm-rust");
+        let asset_dir = tmp_dir.join(expected_asset_dir());
+        let bin = asset_dir.join("flowgorithm-rust");
         if !bin.exists() {
             return Err("Eseguibile flowgorithm-rust non trovato nell'archivio.".into());
         }
-        // Se è presente install.sh e stiamo in ~/.local/bin, aggiorna anche icona e .desktop
-        let icon_src = tmp_dir
-            .join("flowgorithm-rust-linux-x86_64")
-            .join("icon.png");
-        if icon_src.exists() {
-            if let Ok(home) = std::env::var("HOME") {
-                let icon_dir = PathBuf::from(&home).join(".local/share/icons/hicolor/256x256/apps");
-                let _ = fs::create_dir_all(&icon_dir);
-                let _ = fs::copy(&icon_src, icon_dir.join("flowgorithm-rust.png"));
+        // Su Linux aggiorna anche l'icona in ~/.local/share/icons se presente
+        #[cfg(target_os = "linux")]
+        {
+            let icon_src = asset_dir.join("icon.png");
+            if icon_src.exists() {
+                if let Ok(home) = std::env::var("HOME") {
+                    let icon_dir =
+                        PathBuf::from(&home).join(".local/share/icons/hicolor/256x256/apps");
+                    let _ = fs::create_dir_all(&icon_dir);
+                    let _ = fs::copy(&icon_src, icon_dir.join("flowgorithm-rust.png"));
+                }
             }
         }
         bin

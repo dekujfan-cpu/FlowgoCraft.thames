@@ -92,15 +92,20 @@ struct FunctionEditor {
     error: Option<String>,
 }
 
-pub fn run(initial_file: Option<PathBuf>) -> eframe::Result<()> {
+pub fn run(initial_file: Option<PathBuf>, exam_mode: bool) -> eframe::Result<()> {
     let icon = egui::IconData {
         rgba: APP_ICON_RGBA.to_vec(),
         width: 64,
         height: 64,
     };
+    let title = if exam_mode {
+        format!("Flowgorithm Rust v{CURRENT_VERSION} — [MODALITÀ VERIFICA]")
+    } else {
+        format!("Flowgorithm Rust v{CURRENT_VERSION}")
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(format!("Flowgorithm Rust v{CURRENT_VERSION}"))
+            .with_title(title)
             .with_icon(std::sync::Arc::new(icon))
             .with_inner_size([1380.0, 860.0])
             .with_min_inner_size([920.0, 600.0]),
@@ -109,7 +114,7 @@ pub fn run(initial_file: Option<PathBuf>) -> eframe::Result<()> {
     eframe::run_native(
         "Flowgorithm Rust",
         options,
-        Box::new(move |cc| Ok(Box::new(FlowApp::new(cc, initial_file)))),
+        Box::new(move |cc| Ok(Box::new(FlowApp::new(cc, initial_file, exam_mode)))),
     )
 }
 
@@ -121,6 +126,10 @@ pub struct FlowApp {
     current_func: usize,
     selected_stmt: Option<usize>,
     zoom: f32,
+
+    // Modalità Verifica (blocca Codifica, importazione C++ e AI/MCP)
+    exam_mode: bool,
+    exam_locked: bool,
 
     // Esecuzione
     interp: Option<Interpreter>,
@@ -178,7 +187,7 @@ pub struct FlowApp {
 }
 
 impl FlowApp {
-    fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>, exam_mode: bool) -> Self {
         let palettes = load_all_palettes();
         let palette = palettes.first().cloned().unwrap_or_else(Palette::classic);
         let mut app = Self {
@@ -189,6 +198,8 @@ impl FlowApp {
             current_func: 0,
             selected_stmt: None,
             zoom: 1.0,
+            exam_mode,
+            exam_locked: exam_mode,
             interp: None,
             running_auto: false,
             paused: false,
@@ -228,7 +239,12 @@ impl FlowApp {
             update_busy: false,
             file_path: None,
             dirty: false,
-            status: "Pronto · Clicca su una freccia del diagramma per inserire un'istruzione.".into(),
+            status: if exam_mode {
+                "MODALITÀ VERIFICA attiva (Codifica sorgente, importazione C++ e AI/MCP disabilitati)."
+                    .into()
+            } else {
+                "Pronto · Clicca su una freccia del diagramma per inserire un'istruzione.".into()
+            },
         };
         app.apply_egui_visuals(&cc.egui_ctx);
         if let Some(path) = initial_file {
@@ -236,9 +252,49 @@ impl FlowApp {
                 app.status = format!("Impossibile aprire il file: {e}");
             }
         }
-        // Controllo silenzioso aggiornamenti in background all'avvio
-        app.start_update_check(false);
+        // Controllo silenzioso aggiornamenti in background all'avvio (disattivato in Modalità Verifica)
+        if !exam_mode {
+            app.start_update_check(false);
+        }
         app
+    }
+
+    fn set_exam_mode(&mut self, enabled: bool) {
+        if self.exam_locked && !enabled {
+            self.status =
+                "Modalità Verifica bloccata da avvio con --exam: impossibile disattivarla.".into();
+            return;
+        }
+        self.exam_mode = enabled;
+        if enabled {
+            self.show_code = false;
+            self.show_mcp_info = false;
+            if self.right_layout == RightPanelTab::Code {
+                self.right_layout = RightPanelTab::Variables;
+            }
+            self.status =
+                "MODALITÀ VERIFICA attivata (Codifica sorgente, importazione C++ e AI/MCP bloccati)."
+                    .into();
+        } else {
+            self.status = "Modalità Verifica disattivata.".into();
+        }
+    }
+
+    fn load_example(&mut self, program: Program, label: &str, open_turtle: bool) {
+        self.program = program;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.current_func = 0;
+        self.selected_stmt = None;
+        self.stop_execution();
+        if open_turtle {
+            self.show_right_panel = true;
+            self.show_turtle = true;
+            self.right_layout = RightPanelTab::Turtle;
+        }
+        self.file_path = None;
+        self.dirty = false;
+        self.status = format!("Caricato esempio: {label}.");
     }
 
     fn start_update_check(&mut self, open_modal: bool) {
@@ -388,11 +444,17 @@ impl FlowApp {
     }
 
     fn open_file(&mut self) {
-        let dialog = rfd::FileDialog::new()
-            .add_filter("Diagrammi Flowgorithm e C++", &["fprg", "cpp", "flow"])
-            .add_filter("Flowgorithm XML (.fprg)", &["fprg"])
-            .add_filter("Codice C++ (.cpp)", &["cpp"])
-            .add_filter("Tutti i file", &["*"]);
+        let dialog = if self.exam_mode {
+            rfd::FileDialog::new()
+                .add_filter("Diagrammi Flowgorithm (.fprg)", &["fprg", "flow"])
+                .add_filter("Tutti i file", &["*"])
+        } else {
+            rfd::FileDialog::new()
+                .add_filter("Diagrammi Flowgorithm e C++", &["fprg", "cpp", "flow"])
+                .add_filter("Flowgorithm XML (.fprg)", &["fprg"])
+                .add_filter("Codice C++ (.cpp)", &["cpp"])
+                .add_filter("Tutti i file", &["*"])
+        };
         if let Some(path) = dialog.pick_file() {
             if let Err(e) = self.open_path(&path) {
                 self.status = format!("Errore apertura: {e}");
@@ -401,6 +463,10 @@ impl FlowApp {
     }
 
     fn import_cpp_file(&mut self) {
+        if self.exam_mode {
+            self.status = "Importazione C++ disabilitata in Modalità Verifica.".into();
+            return;
+        }
         let dialog = rfd::FileDialog::new()
             .add_filter("Sorgente C++ (.cpp)", &["cpp", "cc", "cxx"])
             .add_filter("Tutti i file", &["*"]);
@@ -419,6 +485,9 @@ impl FlowApp {
             .unwrap_or("")
             .to_ascii_lowercase();
         let is_cpp = ext == "cpp" || ext == "cc" || ext == "cxx";
+        if is_cpp && self.exam_mode {
+            return Err("Importazione C++ disabilitata in Modalità Verifica.".into());
+        }
         let prog = if is_cpp {
             import_cpp(&text)?
         } else if text.trim_start().starts_with("<?xml")
@@ -772,35 +841,54 @@ impl FlowApp {
                             self.open_file();
                             ui.close();
                         }
-                        if ui.button("Importa codice C++ (.cpp)…").clicked() {
-                            self.import_cpp_file();
-                            ui.close();
+                        if !self.exam_mode {
+                            if ui.button("Importa codice C++ (.cpp)…").clicked() {
+                                self.import_cpp_file();
+                                ui.close();
+                            }
+                            ui.menu_button("Esempi pronti", |ui| {
+                                if ui.button("Pari o Dispari (Se / Else)").clicked() {
+                                    self.load_example(
+                                        Program::example_even_odd(),
+                                        "Pari o Dispari",
+                                        false,
+                                    );
+                                    ui.close();
+                                }
+                                if ui.button("Somma dei primi N numeri (Ciclo Per)").clicked() {
+                                    self.load_example(
+                                        Program::example_sum_loop(),
+                                        "Somma dei primi N numeri",
+                                        false,
+                                    );
+                                    ui.close();
+                                }
+                                if ui.button("Massimo di N numeri (Per + Se)").clicked() {
+                                    self.load_example(
+                                        Program::example_max_of_n(),
+                                        "Massimo di N numeri",
+                                        false,
+                                    );
+                                    ui.close();
+                                }
+                                if ui.button("Media voti con Array 1D").clicked() {
+                                    self.load_example(
+                                        Program::example_array_average(),
+                                        "Media voti (Array 1D)",
+                                        false,
+                                    );
+                                    ui.close();
+                                }
+                                if ui.button("Stella con Grafica Tartaruga").clicked() {
+                                    self.load_example(
+                                        Program::example_turtle_star(),
+                                        "Stella Tartaruga",
+                                        true,
+                                    );
+                                    ui.close();
+                                }
+                            });
                         }
-                        ui.menu_button("Esempi pronti", |ui| {
-                            if ui.button("Somma dei primi N numeri (Ciclo Per)").clicked() {
-                                self.program = Program::example_sum_loop();
-                                self.current_func = 0;
-                                self.selected_stmt = None;
-                                self.stop_execution();
-                                self.file_path = None;
-                                self.dirty = false;
-                                self.status = "Caricato esempio: Somma dei primi N numeri.".into();
-                                ui.close();
-                            }
-                            if ui.button("Stella con Grafica Tartaruga").clicked() {
-                                self.program = Program::example_turtle_star();
-                                self.current_func = 0;
-                                self.selected_stmt = None;
-                                self.stop_execution();
-                                self.show_right_panel = true;
-                                self.show_turtle = true;
-                                self.right_layout = RightPanelTab::Turtle;
-                                self.file_path = None;
-                                self.dirty = false;
-                                self.status = "Caricato esempio: Stella Tartaruga.".into();
-                                ui.close();
-                            }
-                        });
                         ui.separator();
                         if ui.button("Salva (Ctrl+S)").clicked() {
                             self.save_file(false);
@@ -954,7 +1042,9 @@ impl FlowApp {
                                 self.right_layout = RightPanelTab::Variables;
                                 ui.close();
                             }
-                            if ui.button("Codifica Sorgente e Console").clicked() {
+                            if !self.exam_mode
+                                && ui.button("Codifica Sorgente e Console").clicked()
+                            {
                                 self.show_right_panel = true;
                                 self.show_code = true;
                                 self.show_console = true;
@@ -971,26 +1061,55 @@ impl FlowApp {
                         });
                         ui.separator();
                         if ui.checkbox(&mut self.show_variables, "Finestra Variabili").clicked()
-                            && self.show_variables {
-                                self.show_right_panel = true;
-                                self.right_layout = RightPanelTab::Variables;
-                            }
-                        if ui.checkbox(&mut self.show_console, "Finestra Esecuzione (Console)").clicked()
-                            && self.show_console {
-                                self.show_right_panel = true;
-                            }
-                        if ui.checkbox(&mut self.show_code, "Finestra Codifica").clicked()
-                            && self.show_code {
-                                self.show_right_panel = true;
-                                self.right_layout = RightPanelTab::Code;
-                            }
-                        if ui.checkbox(&mut self.show_turtle, "Finestra Grafica Tartaruga").clicked()
-                            && self.show_turtle {
-                                self.show_right_panel = true;
-                                self.right_layout = RightPanelTab::Turtle;
-                            }
+                            && self.show_variables
+                        {
+                            self.show_right_panel = true;
+                            self.right_layout = RightPanelTab::Variables;
+                        }
+                        if ui
+                            .checkbox(&mut self.show_console, "Finestra Esecuzione (Console)")
+                            .clicked()
+                            && self.show_console
+                        {
+                            self.show_right_panel = true;
+                        }
+                        if !self.exam_mode
+                            && ui.checkbox(&mut self.show_code, "Finestra Codifica").clicked()
+                            && self.show_code
+                        {
+                            self.show_right_panel = true;
+                            self.right_layout = RightPanelTab::Code;
+                        }
+                        if ui
+                            .checkbox(&mut self.show_turtle, "Finestra Grafica Tartaruga")
+                            .clicked()
+                            && self.show_turtle
+                        {
+                            self.show_right_panel = true;
+                            self.right_layout = RightPanelTab::Turtle;
+                        }
                         ui.separator();
-                        if ui.button("Esporta immagine in formato vettoriale (.svg)…").clicked() {
+                        let mut exam_checked = self.exam_mode;
+                        let exam_resp = ui.add_enabled(
+                            !self.exam_locked,
+                            egui::Checkbox::new(
+                                &mut exam_checked,
+                                "Modalità Verifica (blocca Codifica / C++ / AI)",
+                            ),
+                        );
+                        if self.exam_locked {
+                            exam_resp.on_disabled_hover_text(
+                                "Avviata con --exam: disattivabile solo riavviando normalmente.",
+                            );
+                        } else if exam_resp.clicked() {
+                            self.set_exam_mode(exam_checked);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui
+                            .button("Esporta immagine in formato vettoriale (.svg)…")
+                            .clicked()
+                        {
                             self.export_svg();
                             ui.close();
                         }
@@ -1001,7 +1120,7 @@ impl FlowApp {
                             self.show_help = true;
                             ui.close();
                         }
-                        if ui.button("Verifica aggiornamenti…").clicked() {
+                        if !self.exam_mode && ui.button("Verifica aggiornamenti…").clicked() {
                             self.start_update_check(true);
                             ui.close();
                         }
@@ -1009,10 +1128,12 @@ impl FlowApp {
                             self.show_about = true;
                             ui.close();
                         }
-                        ui.separator();
-                        if ui.button("Integrazione AI (Server MCP)…").clicked() {
-                            self.show_mcp_info = true;
-                            ui.close();
+                        if !self.exam_mode {
+                            ui.separator();
+                            if ui.button("Integrazione AI (Server MCP)…").clicked() {
+                                self.show_mcp_info = true;
+                                ui.close();
+                            }
                         }
                     });
                 });
@@ -1132,13 +1253,14 @@ impl FlowApp {
                             self.right_layout = RightPanelTab::Variables;
                         }
                     }
-                    if icon_button(
-                        ui,
-                        "Finestra Codifica Sorgente",
-                        self.show_right_panel && self.right_layout == RightPanelTab::Code,
-                        draw_icon_code,
-                    )
-                    .clicked()
+                    if !self.exam_mode
+                        && icon_button(
+                            ui,
+                            "Finestra Codifica Sorgente",
+                            self.show_right_panel && self.right_layout == RightPanelTab::Code,
+                            draw_icon_code,
+                        )
+                        .clicked()
                     {
                         if self.show_right_panel
                             && self.right_layout == RightPanelTab::Code
@@ -1184,8 +1306,23 @@ impl FlowApp {
                         self.show_theme_picker = !self.show_theme_picker;
                     }
 
-                    // Titolo file a destra
+                    // Titolo file e badge Modalità Verifica a destra
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.exam_mode {
+                            egui::Frame::new()
+                                .fill(Color32::from_rgb(190, 45, 45))
+                                .corner_radius(4.0)
+                                .inner_margin(egui::Margin::symmetric(8, 2))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new("MODALITÀ VERIFICA")
+                                            .small()
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    );
+                                });
+                            ui.add_space(6.0);
+                        }
                         if self.dirty {
                             ui.label(egui::RichText::new("●").color(Color32::from_rgb(230, 140, 35)));
                         }
@@ -1211,20 +1348,25 @@ impl FlowApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(&self.status).small());
-                    if let Some(info) = self.available_update.clone() {
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(format!("⬆ Aggiorna a {}", info.version))
+                    if !self.exam_mode {
+                        if let Some(info) = self.available_update.clone() {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(format!(
+                                            "⬆ Aggiorna a {}",
+                                            info.version
+                                        ))
                                         .small()
                                         .strong()
                                         .color(Color32::WHITE),
+                                    )
+                                    .fill(Color32::from_rgb(35, 145, 85)),
                                 )
-                                .fill(Color32::from_rgb(35, 145, 85)),
-                            )
-                            .clicked()
-                        {
-                            self.show_update_modal = true;
+                                .clicked()
+                            {
+                                self.show_update_modal = true;
+                            }
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1283,11 +1425,13 @@ impl FlowApp {
                         RightPanelTab::Variables,
                         "Variabili",
                     );
-                    ui.selectable_value(
-                        &mut self.right_layout,
-                        RightPanelTab::Code,
-                        "Codifica",
-                    );
+                    if !self.exam_mode {
+                        ui.selectable_value(
+                            &mut self.right_layout,
+                            RightPanelTab::Code,
+                            "Codifica",
+                        );
+                    }
                     ui.selectable_value(
                         &mut self.right_layout,
                         RightPanelTab::Turtle,
@@ -1317,7 +1461,10 @@ impl FlowApp {
                         ui.set_max_height(top_h);
                         match self.right_layout {
                             RightPanelTab::Variables => self.render_variable_watch(ui),
-                            RightPanelTab::Code => self.render_source_code_viewer(ui),
+                            RightPanelTab::Code if !self.exam_mode => {
+                                self.render_source_code_viewer(ui)
+                            }
+                            RightPanelTab::Code => self.render_variable_watch(ui),
                             RightPanelTab::Turtle => self.render_turtle_viewer(ui),
                         }
                     });
@@ -2829,13 +2976,21 @@ impl FlowApp {
                 .collapsible(false)
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.heading("Flowgorithm Rust");
-                    ui.label("Ricostruzione multipiattaforma in Rust (egui/eframe) fedele al manuale Flowgorithm v3.");
+                    ui.heading(format!("Flowgorithm Rust v{CURRENT_VERSION}"));
+                    ui.label("Editor ed esecutore multipiattaforma in Rust (egui/eframe), compatibile al 100% con i file .fprg di Flowgorithm v3.");
                     ui.add_space(6.0);
-                    ui.label("• Diagrammi strutturati, formato XML .fprg, esportazione SVG");
+                    ui.label("• Diagrammi strutturati, formato XML .fprg, importazione C++ ed esportazione SVG");
                     ui.label("• Tipi Intero, Reale, Stringa, Booleano, Array 1D e Funzioni utente");
                     ui.label("• Finestra Variabili, Console a fumetti, Codifica multilingua e Grafica Tartaruga");
+                    ui.label("• Modalità Verifica (--exam) per laboratori e verifiche in classe");
                     ui.label(format!("• {} schemi colori .fclr inclusi", self.palettes.len()));
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.label(
+                        egui::RichText::new("Sviluppato da @nicsolas · Open-source con licenza MIT")
+                            .small()
+                            .weak(),
+                    );
                 });
             if !open {
                 self.show_about = false;
@@ -2843,7 +2998,7 @@ impl FlowApp {
         }
 
         // 8. Integrazione AI / Server MCP nascosto (Ctrl+Shift+M o Aiuto -> Integrazione AI)
-        if self.show_mcp_info {
+        if self.show_mcp_info && !self.exam_mode {
             let mut open = true;
             let cfg_json = crate::mcp::mcp_client_config_json();
             egui::Window::new("Integrazione AI (Server MCP)")
@@ -2981,7 +3136,13 @@ impl FlowApp {
         if f5 { self.start_or_resume_run(); }
         if f10 { self.step_once(); }
         if f4 { self.show_program_info = true; }
-        if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.modifiers.shift && i.key_pressed(egui::Key::M)) {
+        if !self.exam_mode
+            && ctx.input(|i| {
+                (i.modifiers.ctrl || i.modifiers.command)
+                    && i.modifiers.shift
+                    && i.key_pressed(egui::Key::M)
+            })
+        {
             self.show_mcp_info = !self.show_mcp_info;
         }
         if zoom_in { self.zoom = (self.zoom + 0.15).min(2.0); }

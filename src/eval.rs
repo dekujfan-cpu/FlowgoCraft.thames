@@ -1977,4 +1977,39 @@ mod tests {
         assert!(hit_bp);
         assert_eq!(interp.console.last().unwrap().text, "14-3");
     }
+
+    fn run_with_inputs(prog: &Program, inputs: &[&str]) -> Vec<String> {
+        let mut interp = Interpreter::start(prog);
+        let mut idx = 0usize;
+        loop {
+            match interp.step(prog) {
+                StepResult::Continue | StepResult::BreakpointHit(_) => {}
+                StepResult::WaitingInput => {
+                    let val = inputs
+                        .get(idx)
+                        .unwrap_or_else(|| panic!("Input #{idx} mancante nel test"));
+                    idx += 1;
+                    interp.submit_input(val).unwrap();
+                }
+                StepResult::Finished => break,
+                StepResult::Error(e) => panic!("Errore esecuzione imprevisto: {e}"),
+            }
+        }
+        interp.console.into_iter().map(|c| c.text).collect()
+    }
+
+    #[test]
+    fn executes_all_new_school_examples_correctly() {
+        let out_even = run_with_inputs(&Program::example_even_odd(), &["42"]);
+        assert_eq!(out_even.last().unwrap(), "42 è PARI");
+
+        let out_odd = run_with_inputs(&Program::example_even_odd(), &["7"]);
+        assert_eq!(out_odd.last().unwrap(), "7 è DISPARI");
+
+        let out_max = run_with_inputs(&Program::example_max_of_n(), &["4", "3", "12.5", "-2", "9"]);
+        assert_eq!(out_max.last().unwrap(), "Il valore massimo è: 12.5");
+
+        let out_avg = run_with_inputs(&Program::example_array_average(), &["3", "6", "8", "10"]);
+        assert_eq!(out_avg.last().unwrap(), "La media dei voti è: 8.0");
+    }
 }

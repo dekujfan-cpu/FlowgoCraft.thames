@@ -592,6 +592,261 @@ impl Program {
         p
     }
 
+    /// Esempio didattico: verifica se un numero intero è pari o dispari (`Se`).
+    pub fn example_even_odd() -> Self {
+        let mut p = Self::new();
+        let stmts = vec![
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["n".into()],
+                    var_type: VarType::Integer,
+                    is_array: false,
+                    array_size: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"Inserisci un numero intero:\"".into(),
+                    newline: true,
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Input {
+                    variable: "n".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::If {
+                    condition: "n % 2 == 0".into(),
+                    true_branch: vec![Statement::new(
+                        p.alloc_id(),
+                        StmtKind::Output {
+                            expression: "n & \" è PARI\"".into(),
+                            newline: true,
+                        },
+                    )],
+                    false_branch: vec![Statement::new(
+                        p.alloc_id(),
+                        StmtKind::Output {
+                            expression: "n & \" è DISPARI\"".into(),
+                            newline: true,
+                        },
+                    )],
+                },
+            ),
+        ];
+        p.functions[0].body = stmts;
+        p.metadata.name = "Pari o Dispari".into();
+        p
+    }
+
+    /// Esempio didattico: trova il massimo tra N numeri inseriti (`Per` + `Se`).
+    pub fn example_max_of_n() -> Self {
+        let mut p = Self::new();
+        let stmts = vec![
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["n".into(), "i".into()],
+                    var_type: VarType::Integer,
+                    is_array: false,
+                    array_size: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["valore".into(), "massimo".into()],
+                    var_type: VarType::Real,
+                    is_array: false,
+                    array_size: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"Quanti numeri vuoi confrontare?\"".into(),
+                    newline: true,
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Input {
+                    variable: "n".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::For {
+                    variable: "i".into(),
+                    start: "1".into(),
+                    end: "n".into(),
+                    direction: ForDirection::Increasing,
+                    step: "1".into(),
+                    body: vec![
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::Output {
+                                expression: "\"Inserisci il numero \" & i & \":\"".into(),
+                                newline: true,
+                            },
+                        ),
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::Input {
+                                variable: "valore".into(),
+                            },
+                        ),
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::If {
+                                condition: "i == 1".into(),
+                                true_branch: vec![Statement::new(
+                                    p.alloc_id(),
+                                    StmtKind::Assign {
+                                        variable: "massimo".into(),
+                                        expression: "valore".into(),
+                                    },
+                                )],
+                                false_branch: vec![Statement::new(
+                                    p.alloc_id(),
+                                    StmtKind::If {
+                                        condition: "valore > massimo".into(),
+                                        true_branch: vec![Statement::new(
+                                            p.alloc_id(),
+                                            StmtKind::Assign {
+                                                variable: "massimo".into(),
+                                                expression: "valore".into(),
+                                            },
+                                        )],
+                                        false_branch: Vec::new(),
+                                    },
+                                )],
+                            },
+                        ),
+                    ],
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"Il valore massimo è: \" & massimo".into(),
+                    newline: true,
+                },
+            ),
+        ];
+        p.functions[0].body = stmts;
+        p.metadata.name = "Massimo di N numeri".into();
+        p
+    }
+
+    /// Esempio didattico: calcolo della media dei voti con Array 1D.
+    pub fn example_array_average() -> Self {
+        let mut p = Self::new();
+        let stmts = vec![
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["n".into(), "i".into()],
+                    var_type: VarType::Integer,
+                    is_array: false,
+                    array_size: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"Quanti voti vuoi inserire?\"".into(),
+                    newline: true,
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Input {
+                    variable: "n".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["voti".into()],
+                    var_type: VarType::Real,
+                    is_array: true,
+                    array_size: "n".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["somma".into(), "media".into()],
+                    var_type: VarType::Real,
+                    is_array: false,
+                    array_size: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Assign {
+                    variable: "somma".into(),
+                    expression: "0".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::For {
+                    variable: "i".into(),
+                    start: "0".into(),
+                    end: "n - 1".into(),
+                    direction: ForDirection::Increasing,
+                    step: "1".into(),
+                    body: vec![
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::Output {
+                                expression: "\"Voto #\" & (i + 1) & \":\"".into(),
+                                newline: true,
+                            },
+                        ),
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::Input {
+                                variable: "voti[i]".into(),
+                            },
+                        ),
+                        Statement::new(
+                            p.alloc_id(),
+                            StmtKind::Assign {
+                                variable: "somma".into(),
+                                expression: "somma + voti[i]".into(),
+                            },
+                        ),
+                    ],
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Assign {
+                    variable: "media".into(),
+                    expression: "somma / n".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"La media dei voti è: \" & media".into(),
+                    newline: true,
+                },
+            ),
+        ];
+        p.functions[0].body = stmts;
+        p.metadata.name = "Media voti (Array 1D)".into();
+        p
+    }
+
     // =========================================================================
     // Serializzazione e Parsing XML .fprg (Formato ufficiale Flowgorithm)
     // =========================================================================
@@ -1719,5 +1974,23 @@ mod tests {
         assert_eq!(parsed.functions.len(), 1);
         assert_eq!(parsed.functions[0].body.len(), p.functions[0].body.len());
         assert_eq!(parsed.metadata.name, "Somma dei primi N numeri");
+    }
+
+    #[test]
+    fn all_builtin_examples_round_trip_xml() {
+        let examples = [
+            Program::example_even_odd(),
+            Program::example_sum_loop(),
+            Program::example_max_of_n(),
+            Program::example_array_average(),
+            Program::example_turtle_star(),
+        ];
+        for ex in examples {
+            let xml = ex.to_fprg_xml();
+            let parsed = Program::from_fprg_xml(&xml)
+                .unwrap_or_else(|e| panic!("Round-trip fallito per {}: {e}", ex.metadata.name));
+            assert_eq!(parsed.metadata.name, ex.metadata.name);
+            assert_eq!(parsed.count_statements(0), ex.count_statements(0));
+        }
     }
 }

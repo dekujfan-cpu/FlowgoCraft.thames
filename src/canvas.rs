@@ -1,5 +1,5 @@
 use crate::model::{Function, InsertLocation, Statement, StmtKind};
-use crate::theme::{color_to_hex, mix_color, Palette};
+use crate::theme::{color_to_hex, Palette};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// Azione interattiva rilevata dal canvas del diagramma.
@@ -200,17 +200,6 @@ pub fn render_flowchart(
 
     // Sfondo pulito identico a Flowgorithm (niente griglia rumorosa)
     painter.rect_filled(canvas_rect, 0.0, palette.page);
-
-    // Filigrana discreta sullo sfondo del canvas (sempre visibile in basso a destra)
-    let visible = ui.clip_rect().intersect(canvas_rect);
-    let watermark_col = mix_color(palette.page, palette.page_text, 0.26);
-    painter.text(
-        Pos2::new(visible.right() - 16.0, visible.bottom() - 14.0),
-        Align2::RIGHT_BOTTOM,
-        "fatto da @nicsolas e dal suo amico antigravaty",
-        FontId::proportional(12.5),
-        watermark_col,
-    );
 
     let extra_x = ((content_w - (total_left + total_right)) * 0.5).max(0.0);
     let spine_x = canvas_rect.left() + total_left + extra_x;
