@@ -75,16 +75,16 @@ fn run_cli_file(path: &str) -> Result<(), String> {
 
 fn print_usage() {
     println!(
-        "Flowgorithm Rust v{}\n\
+        "FlowgoCraft v{}\n\
          \n\
          Uso:\n\
-         \x20 flowchart-rust [file.fprg|file.cpp|file.flow]     Avvia l'editor grafico\n\
-         \x20 flowchart-rust --exam [file.fprg]                 Avvia in Modalità Verifica (blocca Codifica, C++, AI/MCP)\n\
-         \x20 flowchart-rust --cli <file>                       Esegue il diagramma da terminale\n\
-         \x20 flowchart-rust --check <file1> [file2 ...]        Valida in batch file .fprg / .cpp\n\
-         \x20 flowchart-rust --mcp                              Avvia il server MCP su stdio\n\
-         \x20 flowchart-rust --version                          Mostra la versione corrente\n\
-         \x20 flowchart-rust --help                             Mostra questo messaggio",
+         \x20 flowgocraft [file.fprg|file.cpp|file.flow]     Avvia l'editor grafico\n\
+         \x20 flowgocraft --exam [file.fprg]                 Avvia in Modalità Verifica (blocca Codifica, C++, AI/MCP)\n\
+         \x20 flowgocraft --cli <file>                       Esegue il diagramma da terminale\n\
+         \x20 flowgocraft --check <file1> [file2 ...]        Valida in batch file .fprg / .cpp\n\
+         \x20 flowgocraft --mcp                              Avvia il server MCP su stdio\n\
+         \x20 flowgocraft --version                          Mostra la versione corrente\n\
+         \x20 flowgocraft --help                             Mostra questo messaggio",
         updater::CURRENT_VERSION
     );
 }
@@ -97,7 +97,7 @@ fn main() {
             print_usage();
         }
         Some("--version" | "-V") => {
-            println!("flowgorithm-rust {}", updater::CURRENT_VERSION);
+            println!("flowgocraft {}", updater::CURRENT_VERSION);
         }
         Some("--mcp") => {
             if let Err(e) = mcp::run_stdio_server() {
@@ -112,7 +112,7 @@ fn main() {
                     std::process::exit(1);
                 }
             } else {
-                eprintln!("Uso: flowchart-rust --cli <file.fprg|file.cpp|file.flow>");
+                eprintln!("Uso: flowgocraft --cli <file.fprg|file.cpp|file.flow>");
                 std::process::exit(1);
             }
         }

@@ -99,9 +99,9 @@ pub fn run(initial_file: Option<PathBuf>, exam_mode: bool) -> eframe::Result<()>
         height: 64,
     };
     let title = if exam_mode {
-        format!("Flowgorithm Rust v{CURRENT_VERSION} — [MODALITÀ VERIFICA]")
+        format!("FlowgoCraft v{CURRENT_VERSION} — [MODALITÀ VERIFICA]")
     } else {
-        format!("Flowgorithm Rust v{CURRENT_VERSION}")
+        format!("FlowgoCraft v{CURRENT_VERSION}")
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -112,7 +112,7 @@ pub fn run(initial_file: Option<PathBuf>, exam_mode: bool) -> eframe::Result<()>
         ..Default::default()
     };
     eframe::run_native(
-        "Flowgorithm Rust",
+        "FlowgoCraft",
         options,
         Box::new(move |cc| Ok(Box::new(FlowApp::new(cc, initial_file, exam_mode)))),
     )
@@ -349,7 +349,7 @@ impl FlowApp {
                     Ok(None) => {
                         self.available_update = None;
                         self.update_status =
-                            format!("Flowgorithm Rust è già aggiornato (v{CURRENT_VERSION}).");
+                            format!("FlowgoCraft è già aggiornato (v{CURRENT_VERSION}).");
                     }
                     Err(e) => {
                         self.update_status = format!("Controllo aggiornamenti non riuscito: {e}");
@@ -1124,7 +1124,7 @@ impl FlowApp {
                             self.start_update_check(true);
                             ui.close();
                         }
-                        if ui.button("Informazioni su Flowgorithm Rust").clicked() {
+                        if ui.button("Informazioni su FlowgoCraft").clicked() {
                             self.show_about = true;
                             ui.close();
                         }
@@ -2976,7 +2976,7 @@ impl FlowApp {
                 .collapsible(false)
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.heading(format!("Flowgorithm Rust v{CURRENT_VERSION}"));
+                    ui.heading(format!("FlowgoCraft v{CURRENT_VERSION}"));
                     ui.label("Editor ed esecutore multipiattaforma in Rust (egui/eframe), compatibile al 100% con i file .fprg di Flowgorithm v3.");
                     ui.add_space(6.0);
                     ui.label("• Diagrammi strutturati, formato XML .fprg, importazione C++ ed esportazione SVG");
@@ -3040,7 +3040,7 @@ impl FlowApp {
             let mut open = true;
             let mut check_now = false;
             let mut install_now = false;
-            egui::Window::new("Aggiornamenti Flowgorithm Rust")
+            egui::Window::new("Aggiornamenti FlowgoCraft")
                 .collapsible(false)
                 .open(&mut open)
                 .show(ctx, |ui| {

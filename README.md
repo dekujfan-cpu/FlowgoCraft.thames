@@ -1,14 +1,20 @@
-# Flowgorithm Rust
+<p align="center">
+  <img src="packaging/icon.png" alt="FlowgoCraft Icon" width="128" height="128" />
+</p>
 
-Editor ed esecutore **multipiattaforma, veloce e open-source** per diagrammi di flusso strutturati, scritto in **Rust** (`eframe` / `egui`) e **compatibile al 100% con i file `.fprg` di Flowgorithm v3**.
+<h1 align="center">FlowgoCraft</h1>
 
-Pensato per **scuole superiori (ITIS, Licei Scientifici, Tecnici Informatici)**, università e studenti che vogliono imparare gli algoritmi senza essere bloccati su Windows o su software datati.
+<p align="center">
+  Editor ed esecutore <strong>multipiattaforma, veloce e open-source</strong> per diagrammi di flusso strutturati, scritto in <strong>Rust</strong> (<code>eframe</code> / <code>egui</code>) e <strong>compatibile al 100% con i file <code>.fprg</code> di Flowgorithm v3</strong>.
+</p>
 
 ---
 
-## Perché sceglierlo rispetto a Flowgorithm originale
+Pensato per **scuole superiori (ITIS, Licei Scientifici, Tecnici Informatici)**, università e studenti che vogliono imparare e "forgiare" algoritmi senza essere bloccati su Windows o su software datati.
 
-| Funzionalità | Flowgorithm originale | Flowgorithm Rust |
+## Perché scegliere FlowgoCraft rispetto a Flowgorithm originale
+
+| Funzionalità | Flowgorithm originale | FlowgoCraft |
 | --- | :---: | :---: |
 | **Windows, macOS (Apple Silicon & Intel) e Linux nativi** | Solo Windows | **Tutti e 3 nativi** |
 | **Installazione senza privilegi di amministratore / Portable** | No | **Sì** |
@@ -25,19 +31,19 @@ Pensato per **scuole superiori (ITIS, Licei Scientifici, Tecnici Informatici)**,
 Scarica il pacchetto per il tuo sistema operativo dalla pagina **[GitHub Releases](https://github.com/nicsolas/flowgorithm-rust/releases/latest)**:
 
 ### Windows (`x86_64`)
-1. Scarica **`flowgorithm-rust-windows-x86_64.zip`** ed estrailo.
+1. Scarica **`flowgocraft-windows-x86_64.zip`** ed estrailo.
 2. **Installazione completa** *(non richiede privilegi di amministratore)*: doppio clic su `install.bat` (crea collegamenti su Desktop/Start e associa i file `.fprg`).
-3. **Modalità Portable** *(ideale su chiavetta USB o PC blindati)*: doppio clic su `flowgorithm-rust.exe`.
+3. **Modalità Portable** *(ideale su chiavetta USB o PC blindati)*: doppio clic su `flowgocraft.exe`.
 
 ### macOS (`Apple Silicon M1–M4` e `Intel`)
-1. Scarica **`flowgorithm-rust-macos-aarch64.tar.gz`** (Mac con chip Apple M1/M2/M3/M4) oppure **`flowgorithm-rust-macos-x86_64.tar.gz`** (Mac Intel) ed estrailo.
+1. Scarica **`flowgocraft-macos-aarch64.tar.gz`** (Mac con chip Apple M1/M2/M3/M4) oppure **`flowgocraft-macos-x86_64.tar.gz`** (Mac Intel) ed estrailo.
 2. **Installazione in `~/Applications`** *(senza `sudo`)*: apri il Terminale nella cartella estratta ed esegui `./install.sh`.
-3. **Modalità Portable**: `./flowgorithm-rust`.
+3. **Modalità Portable**: `./flowgocraft`.
 
 ### Linux (`x86_64`)
-1. Scarica **`flowgorithm-rust-linux-x86_64.tar.gz`** ed estrailo.
+1. Scarica **`flowgocraft-linux-x86_64.tar.gz`** ed estrailo.
 2. **Installazione completa** *(icona + menu applicazioni + Scrivania + associazione `.fprg`)*: `./install.sh`.
-3. **Modalità Portable**: `./flowgorithm-rust`.
+3. **Modalità Portable**: `./flowgocraft`.
 
 ---
 
@@ -69,22 +75,22 @@ Scarica il pacchetto per il tuo sistema operativo dalla pagina **[GitHub Release
 
 ```bash
 # Avvio normale (opzionalmente aprendo un file .fprg o .cpp)
-flowgorithm-rust [esempio.fprg]
+flowgocraft [esempio.fprg]
 
 # Avvio bloccato in Modalità Verifica (ideale per laboratori scolastici)
-flowgorithm-rust --exam [traccia.fprg]
+flowgocraft --exam [traccia.fprg]
 
 # Esecuzione di un diagramma .fprg o sorgente .cpp da terminale
-flowgorithm-rust --cli esempio.fprg
+flowgocraft --cli esempio.fprg
 
 # Esecuzione automatica con input da pipe (utile per correggere verifiche)
-printf "5\n" | flowgorithm-rust --cli somma.fprg
+printf "5\n" | flowgocraft --cli somma.fprg
 
 # Validazione batch di una cartella di consegne .fprg
-flowgorithm-rust --check consegne/*.fprg
+flowgocraft --check consegne/*.fprg
 
 # Avvio del server MCP su stdio
-flowgorithm-rust --mcp
+flowgocraft --mcp
 ```
 
 ---
@@ -95,7 +101,7 @@ Richiede la toolchain Rust stabile (`rustup`).
 
 ```bash
 cargo build --release
-./target/release/flowchart-rust
+./target/release/flowgocraft
 ```
 
 Test e controllo qualità:

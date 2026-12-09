@@ -1,6 +1,6 @@
 # Guida per Docenti e Tecnici di Laboratorio
 
-Questa guida spiega come adottare **Flowgorithm Rust** in un laboratorio scolastico (ITIS, Licei Scientifici, Tecnici Informatici) in meno di 5 minuti, senza stravolgere i materiali didattici esistenti.
+Questa guida spiega come adottare **FlowgoCraft** in un laboratorio scolastico (ITIS, Licei Scientifici, Tecnici Informatici) in meno di 5 minuti, senza stravolgere i materiali didattici esistenti.
 
 ---
 
@@ -14,30 +14,30 @@ Questa guida spiega come adottare **Flowgorithm Rust** in un laboratorio scolast
 
 ## 2. Installazione in laboratorio (senza privilegi di amministratore)
 
-Flowgorithm Rust è un **singolo eseguibile nativo** senza dipendenze esterne (non richiede .NET Framework, Java o runtime aggiuntivi).
+FlowgoCraft è un **singolo eseguibile nativo** senza dipendenze esterne (non richiede .NET Framework, Java o runtime aggiuntivi).
 
-- **Windows**: estrai `flowgorithm-rust-windows-x86_64.zip` e avvia `install.bat` (installa in `%LOCALAPPDATA%\FlowgorithmRust` senza richiedere UAC/admin) oppure distribuisci direttamente `flowgorithm-rust.exe` in modalità portable su una cartella di rete.
-- **Linux**: estrai `flowgorithm-rust-linux-x86_64.tar.gz` ed esegui `./install.sh` (installa in `~/.local/bin` con icona e associazione `.fprg`).
-- **macOS**: estrai l'archivio per Apple Silicon (`aarch64`) o Intel (`x86_64`) ed esegui `./install.sh` (crea `~/Applications/Flowgorithm Rust.app` senza `sudo`).
+- **Windows**: estrai `flowgocraft-windows-x86_64.zip` e avvia `install.bat` (installa in `%LOCALAPPDATA%\FlowgoCraft` senza richiedere UAC/admin) oppure distribuisci direttamente `flowgocraft.exe` in modalità portable su una cartella di rete.
+- **Linux**: estrai `flowgocraft-linux-x86_64.tar.gz` ed esegui `./install.sh` (installa in `~/.local/bin` con icona e associazione `.fprg`).
+- **macOS**: estrai l'archivio per Apple Silicon (`aarch64`) o Intel (`x86_64`) ed esegui `./install.sh` (crea `~/Applications/FlowgoCraft.app` senza `sudo`).
 
 ---
 
 ## 3. Modalità Verifica (`--exam`)
 
-Durante una verifica in laboratorio sui diagrammi di flusso, puoi avviare Flowgorithm Rust in **Modalità Verifica**:
+Durante una verifica in laboratorio sui diagrammi di flusso, puoi avviare FlowgoCraft in **Modalità Verifica**:
 
 ```bash
 # Windows
-flowgorithm-rust.exe --exam
+flowgocraft.exe --exam
 
 # Linux / macOS
-flowgorithm-rust --exam
+flowgocraft --exam
 ```
 
 Puoi anche passare direttamente una traccia `.fprg` da aprire all'avvio:
 
 ```bash
-flowgorithm-rust --exam traccia_verifica.fprg
+flowgocraft --exam traccia_verifica.fprg
 ```
 
 ### Cosa blocca la Modalità Verifica
@@ -49,7 +49,7 @@ flowgorithm-rust --exam traccia_verifica.fprg
 6. **Blocco anti-disattivazione**: quando avviata con `--exam`, la spunta in `Strumenti → Modalità Verifica` è **bloccata** e non può essere rimossa dall'interfaccia.
 7. **Riconoscimento visivo immediato**: la barra del titolo mostra `[MODALITÀ VERIFICA]` e in alto a destra compare un badge rosso **`MODALITÀ VERIFICA`** visibile passando tra i banchi.
 
-> **Suggerimento per i tecnici di laboratorio**: su Windows puoi creare un secondo collegamento sul Desktop chiamato `Flowgorithm (Verifica)` con destinazione `"%LOCALAPPDATA%\FlowgorithmRust\flowgorithm-rust.exe" --exam`.
+> **Suggerimento per i tecnici di laboratorio**: su Windows puoi creare un secondo collegamento sul Desktop chiamato `Flowgorithm (Verifica)` con destinazione `"%LOCALAPPDATA%\FlowgoCraft\flowgocraft.exe" --exam`.
 
 ---
 
@@ -61,7 +61,7 @@ Una volta raccolti i file `.fprg` consegnati dalla classe in una cartella (es. `
 Verifica che tutti i file `.fprg` siano validi, leggibili e conta le istruzioni di ciascuno:
 
 ```bash
-flowgorithm-rust --check consegne/*.fprg
+flowgocraft --check consegne/*.fprg
 ```
 
 Output di esempio:
@@ -76,7 +76,7 @@ Totale: 2 OK, 1 errori
 Puoi testare uno o più diagrammi passando gli input di test tramite pipe:
 
 ```bash
-printf "5\n" | flowgorithm-rust --cli consegne/rossi_mario.fprg
+printf "5\n" | flowgocraft --cli consegne/rossi_mario.fprg
 ```
 
 Oppure lanciare uno script rapido su tutta la classe (Linux/macOS/Git Bash):
@@ -84,7 +84,7 @@ Oppure lanciare uno script rapido su tutta la classe (Linux/macOS/Git Bash):
 ```bash
 for f in consegne/*.fprg; do
   echo "=== $f ==="
-  printf "4\n10\n25\n3\n18\n" | flowgorithm-rust --cli "$f"
+  printf "4\n10\n25\n3\n18\n" | flowgocraft --cli "$f"
 done
 ```
 

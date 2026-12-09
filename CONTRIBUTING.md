@@ -1,11 +1,11 @@
-# Contribuire a Flowgorithm Rust
+# Contribuire a FlowgoCraft
 
 Ogni contributo da parte di studenti, docenti e sviluppatori è benvenuto!
 
 ## Come segnalare un bug o proporre una funzionalità
 
 Apri una **Issue** su GitHub includendo:
-- Sistema operativo (Windows / macOS / Linux) e versione dell'app (`Aiuto → Informazioni` o `flowgorithm-rust --version`).
+- Sistema operativo (Windows / macOS / Linux) e versione dell'app (`Aiuto → Informazioni` o `flowgocraft --version`).
 - Se il problema riguarda un diagramma specifico, allega il file `.fprg` minimo che riproduce il bug.
 - Comportamento atteso vs comportamento osservato.
 

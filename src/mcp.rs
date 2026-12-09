@@ -64,7 +64,7 @@ pub fn handle_jsonrpc_message(req: &Value) -> Option<Value> {
                     "tools": {}
                 },
                 "serverInfo": {
-                    "name": "flowgorithm-rust",
+                    "name": "flowgocraft",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -432,10 +432,10 @@ fn format_stmt_tree(stmts: &[Statement], indent: usize, out: &mut String) {
 pub fn mcp_client_config_json() -> String {
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "flowchart-rust".into());
+        .unwrap_or_else(|_| "flowgocraft".into());
     let cfg = json!({
         "mcpServers": {
-            "flowgorithm-rust": {
+            "flowgocraft": {
                 "command": exe,
                 "args": ["--mcp"]
             }
@@ -457,7 +457,7 @@ mod tests {
             "params": {}
         }))
         .unwrap();
-        assert_eq!(init["result"]["serverInfo"]["name"], "flowgorithm-rust");
+        assert_eq!(init["result"]["serverInfo"]["name"], "flowgocraft");
 
         let list = handle_jsonrpc_message(&json!({
             "jsonrpc": "2.0",

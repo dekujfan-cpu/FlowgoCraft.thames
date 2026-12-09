@@ -51,36 +51,36 @@ pub fn is_newer_version(remote: &str, local: &str) -> bool {
 
 fn expected_asset_dir() -> &'static str {
     if cfg!(target_os = "windows") {
-        "flowgorithm-rust-windows-x86_64"
+        "flowgocraft-windows-x86_64"
     } else if cfg!(target_os = "macos") {
         if cfg!(target_arch = "aarch64") {
-            "flowgorithm-rust-macos-aarch64"
+            "flowgocraft-macos-aarch64"
         } else {
-            "flowgorithm-rust-macos-x86_64"
+            "flowgocraft-macos-x86_64"
         }
     } else {
-        "flowgorithm-rust-linux-x86_64"
+        "flowgocraft-linux-x86_64"
     }
 }
 
 fn expected_asset_name() -> &'static str {
     if cfg!(target_os = "windows") {
-        "flowgorithm-rust-windows-x86_64.zip"
+        "flowgocraft-windows-x86_64.zip"
     } else if cfg!(target_os = "macos") {
         if cfg!(target_arch = "aarch64") {
-            "flowgorithm-rust-macos-aarch64.tar.gz"
+            "flowgocraft-macos-aarch64.tar.gz"
         } else {
-            "flowgorithm-rust-macos-x86_64.tar.gz"
+            "flowgocraft-macos-x86_64.tar.gz"
         }
     } else {
-        "flowgorithm-rust-linux-x86_64.tar.gz"
+        "flowgocraft-linux-x86_64.tar.gz"
     }
 }
 
 /// Interroga GitHub Releases per verificare se esiste una versione più recente.
 pub fn check_for_update() -> Result<Option<ReleaseInfo>, String> {
     let mut resp = ureq::get(RELEASES_API_URL)
-        .header("User-Agent", format!("flowgorithm-rust/{CURRENT_VERSION}"))
+        .header("User-Agent", format!("flowgocraft/{CURRENT_VERSION}"))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| format!("Impossibile contattare GitHub: {e}"))?;
@@ -141,7 +141,7 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
         .ok_or("Directory dell'eseguibile non valida.")?;
 
     let mut resp = ureq::get(&info.download_url)
-        .header("User-Agent", format!("flowgorithm-rust/{CURRENT_VERSION}"))
+        .header("User-Agent", format!("flowgocraft/{CURRENT_VERSION}"))
         .call()
         .map_err(|e| format!("Download fallito: {e}"))?;
 
@@ -151,7 +151,7 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
         .read_to_end(&mut archive_bytes)
         .map_err(|e| format!("Errore durante il download: {e}"))?;
 
-    let tmp_dir = std::env::temp_dir().join(format!("flowgorithm-update-{}", std::process::id()));
+    let tmp_dir = std::env::temp_dir().join(format!("flowgocraft-update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp_dir);
     fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
@@ -163,8 +163,8 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
             let name = entry.name().to_string();
-            if name.ends_with("flowgorithm-rust.exe") {
-                let dst = tmp_dir.join("flowgorithm-rust.exe");
+            if name.ends_with("flowgocraft.exe") {
+                let dst = tmp_dir.join("flowgocraft.exe");
                 let mut f = fs::File::create(&dst).map_err(|e| e.to_string())?;
                 std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
                 found = Some(dst);
@@ -173,7 +173,7 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
                     .and_then(|mut f| std::io::copy(&mut entry, &mut f));
             }
         }
-        found.ok_or("Eseguibile flowgorithm-rust.exe non trovato nell'archivio.")?
+        found.ok_or("Eseguibile flowgocraft.exe non trovato nell'archivio.")?
     } else {
         let tar_path = tmp_dir.join(&info.asset_name);
         fs::write(&tar_path, &archive_bytes).map_err(|e| e.to_string())?;
@@ -188,9 +188,9 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
             return Err("Estrazione tar.gz fallita.".into());
         }
         let asset_dir = tmp_dir.join(expected_asset_dir());
-        let bin = asset_dir.join("flowgorithm-rust");
+        let bin = asset_dir.join("flowgocraft");
         if !bin.exists() {
-            return Err("Eseguibile flowgorithm-rust non trovato nell'archivio.".into());
+            return Err("Eseguibile flowgocraft non trovato nell'archivio.".into());
         }
         // Su Linux aggiorna anche l'icona in ~/.local/share/icons se presente
         #[cfg(target_os = "linux")]
@@ -201,7 +201,7 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
                     let icon_dir =
                         PathBuf::from(&home).join(".local/share/icons/hicolor/256x256/apps");
                     let _ = fs::create_dir_all(&icon_dir);
-                    let _ = fs::copy(&icon_src, icon_dir.join("flowgorithm-rust.png"));
+                    let _ = fs::copy(&icon_src, icon_dir.join("flowgocraft.png"));
                 }
             }
         }
@@ -210,9 +210,9 @@ pub fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
 
     // Sostituzione sicura dell'eseguibile in esecuzione
     let new_stage = exe_dir.join(if cfg!(target_os = "windows") {
-        "flowgorithm-rust.exe.new"
+        "flowgocraft.exe.new"
     } else {
-        "flowgorithm-rust.new"
+        "flowgocraft.new"
     });
     fs::copy(&extracted_bin, &new_stage)
         .map_err(|e| format!("Impossibile scrivere il nuovo eseguibile in {}: {e}", exe_dir.display()))?;

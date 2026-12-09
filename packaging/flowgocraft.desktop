@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=FlowgoCraft
+GenericName=Editor di diagrammi di flusso
+Comment=Editor ed esecutore multipiattaforma di diagrammi di flusso (.fprg / .cpp)
+Exec=__EXEC_PATH__ %f
+Icon=flowgocraft
+Terminal=false
+Categories=Development;Education;IDE;
+MimeType=application/x-flowgorithm;
+StartupNotify=true
+StartupWMClass=FlowgoCraft
