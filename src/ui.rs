@@ -3308,6 +3308,19 @@ impl eframe::App for FlowApp {
         self.poll_updater(ctx);
         self.handle_shortcuts(ctx);
 
+        // Apertura tramite drag & drop di file .fprg / .cpp / .flow sulla finestra
+        let dropped: Option<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .find_map(|f| f.path.clone())
+        });
+        if let Some(path) = dropped {
+            if let Err(e) = self.open_path(&path) {
+                self.status = format!("Errore apertura file trascinato: {e}");
+            }
+        }
+
         // Avanzamento automatico in base alla velocità selezionata
         if self.running_auto && !self.paused {
             let can_step = self

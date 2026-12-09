@@ -146,10 +146,40 @@ fn main() {
                 .iter()
                 .skip(1)
                 .find(|a| !a.starts_with('-'))
-                .map(std::path::PathBuf::from);
+                .map(|s| normalize_cli_path(s));
             if let Err(error) = ui::run(initial_file, exam_mode) {
                 eprintln!("Impossibile avviare l'editor grafico: {error}");
             }
         }
     }
+}
+
+fn normalize_cli_path(raw: &str) -> std::path::PathBuf {
+    if let Some(rest) = raw.strip_prefix("file://") {
+        let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
+        std::path::PathBuf::from(percent_decode(path_part))
+    } else {
+        std::path::PathBuf::from(raw)
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
