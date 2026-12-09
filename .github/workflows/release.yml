@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev
+      - name: Build release binary
+        run: cargo build --release
+      - name: Package Linux archive
+        run: |
+          mkdir -p dist/flowgorithm-rust-linux-x86_64
+          cp target/release/flowchart-rust dist/flowgorithm-rust-linux-x86_64/flowgorithm-rust
+          cp packaging/install-linux.sh dist/flowgorithm-rust-linux-x86_64/install.sh
+          cp README.md dist/flowgorithm-rust-linux-x86_64/README.md
+          chmod +x dist/flowgorithm-rust-linux-x86_64/flowgorithm-rust dist/flowgorithm-rust-linux-x86_64/install.sh
+          tar -C dist -czf flowgorithm-rust-linux-x86_64.tar.gz flowgorithm-rust-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: flowgorithm-rust-linux-x86_64.tar.gz
+
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release binary
+        run: cargo build --release
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\flowgorithm-rust-windows-x86_64 | Out-Null
+          Copy-Item target\release\flowchart-rust.exe dist\flowgorithm-rust-windows-x86_64\flowgorithm-rust.exe
+          Copy-Item packaging\install-windows.bat dist\flowgorithm-rust-windows-x86_64\install.bat
+          Copy-Item README.md dist\flowgorithm-rust-windows-x86_64\README.md
+          Compress-Archive -Path dist\flowgorithm-rust-windows-x86_64\* -DestinationPath flowgorithm-rust-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: flowgorithm-rust-windows-x86_64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && 'v0.1.0' || github.ref_name }}
+          name: Flowgorithm Rust ${{ github.ref_name == 'main' && 'v0.1.0' || github.ref_name }}
+          body: |
+            ## Installazione rapida
+
+            ### Windows (x86_64)
+            1. Scarica **`flowgorithm-rust-windows-x86_64.zip`** ed estrailo.
+            2. **Portable**: doppio clic su `flowgorithm-rust.exe`.
+            3. **Installa con collegamenti Desktop/Start**: doppio clic su `install.bat`.
+
+            ### Linux (x86_64)
+            1. Scarica **`flowgorithm-rust-linux-x86_64.tar.gz`** ed estrailo.
+            2. **Portable**: `./flowgorithm-rust`
+            3. **Installa nel menu applicazioni**: `./install.sh`
+
+            ---
+            Include supporto completo `.fprg` XML, importatore C++ (`.cpp`), 127+ schemi colori `.fclr`, Finestra Variabili, Console a fumetti, Codifica multilingua, Grafica Tartaruga, export `.svg` e server MCP (`--mcp`).
+          files: |
+            artifacts/flowgorithm-rust-linux-x86_64.tar.gz
+            artifacts/flowgorithm-rust-windows-x86_64.zip
