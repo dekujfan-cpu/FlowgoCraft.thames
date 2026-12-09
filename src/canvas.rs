@@ -200,19 +200,10 @@ pub fn render_flowchart(
 
     // Sfondo pulito identico a Flowgorithm (niente griglia rumorosa)
     painter.rect_filled(canvas_rect, 0.0, palette.page);
-    // Firma discreta sullo sfondo (visibile e leggibile su temi chiari e scuri)
-    let watermark_col = mix_color(palette.page, palette.page_text, 0.28);
-    painter.text(
-        Pos2::new(canvas_rect.right() - 16.0, canvas_rect.bottom() - 14.0),
-        Align2::RIGHT_BOTTOM,
-        "fatto da @nicsolas e dal suo amico antigravaty",
-        FontId::proportional((12.0 * zoom).clamp(10.0, 18.0)),
-        watermark_col,
-    );
 
     // Filigrana discreta sullo sfondo del canvas (sempre visibile in basso a destra)
     let visible = ui.clip_rect().intersect(canvas_rect);
-    let watermark_col = crate::theme::mix_color(palette.page, palette.page_text, 0.24);
+    let watermark_col = mix_color(palette.page, palette.page_text, 0.26);
     painter.text(
         Pos2::new(visible.right() - 16.0, visible.bottom() - 14.0),
         Align2::RIGHT_BOTTOM,
