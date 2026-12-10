@@ -325,6 +325,15 @@ pub enum StepResult {
     Error(String),
 }
 
+/// Riga della Tabella di Traccia (Trace Table) registrata durante l'esecuzione.
+#[derive(Clone, Debug)]
+pub struct TraceRow {
+    pub step: usize,
+    pub stmt_text: String,
+    pub vars: Vec<(String, String)>,
+    pub output: String,
+}
+
 /// Interprete passo-passo completo di Flowgorithm.
 pub struct Interpreter {
     pub call_stack: Vec<StackFrame>,
@@ -337,6 +346,10 @@ pub struct Interpreter {
     pub steps: usize,
     pub finished: bool,
     pub error: Option<String>,
+    /// Ultima variabile / cella di array o matrice modificata (per evidenziazione nella UI).
+    pub last_written: Option<(String, TargetIndex)>,
+    /// Tabella di Traccia automatica passo-passo (max 2.000 righe).
+    pub trace_log: Vec<TraceRow>,
     rng_state: u64,
 }
 
@@ -370,8 +383,82 @@ impl Interpreter {
             steps: 0,
             finished: false,
             error: None,
+            last_written: None,
+            trace_log: Vec::new(),
             rng_state: seed ^ 0x9E37_79B9_7F4A_7C15,
         }
+    }
+
+    fn record_trace(&mut self, stmt_text: String, output: String) {
+        if self.trace_log.len() >= 2_000 {
+            return;
+        }
+        let mut vars = Vec::new();
+        if let Some(frame) = self.call_stack.last() {
+            for key in &frame.var_order {
+                if let Some(entry) = frame.vars.get(key) {
+                    let summary = match &entry.value {
+                        Value::Array(_, items) => format!("[{} elem.]", items.len()),
+                        Value::Matrix(_, grid) => {
+                            let r = grid.len();
+                            let c = grid.first().map_or(0, Vec::len);
+                            format!("[{r}×{c}]")
+                        }
+                        Value::Unassigned(_) => "—".into(),
+                        other => other.display_string(),
+                    };
+                    vars.push((entry.display_name.clone(), summary));
+                }
+            }
+        }
+        self.trace_log.push(TraceRow {
+            step: self.steps,
+            stmt_text,
+            vars,
+            output,
+        });
+    }
+
+    /// Esporta la Tabella di Traccia in formato CSV (pronto per Excel / Google Fogli).
+    pub fn trace_to_csv(&self) -> String {
+        let mut var_cols: Vec<String> = Vec::new();
+        for row in &self.trace_log {
+            for (name, _) in &row.vars {
+                if !var_cols.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                    var_cols.push(name.clone());
+                }
+            }
+        }
+        let csv_cell = |s: &str| -> String {
+            if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains(';') {
+                format!("\"{}\"", s.replace('"', "\"\""))
+            } else {
+                s.to_string()
+            }
+        };
+        let mut out = String::new();
+        let mut header = vec!["Passo".to_string(), "Istruzione".to_string()];
+        header.extend(var_cols.iter().cloned());
+        header.push("Output".to_string());
+        out.push_str(&header.iter().map(|h| csv_cell(h)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+
+        for row in &self.trace_log {
+            let mut cells = vec![row.step.to_string(), row.stmt_text.clone()];
+            for col in &var_cols {
+                let val = row
+                    .vars
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(col))
+                    .map(|(_, v)| v.as_str())
+                    .unwrap_or("");
+                cells.push(val.to_string());
+            }
+            cells.push(row.output.clone());
+            out.push_str(&cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+            out.push('\n');
+        }
+        out
     }
 
     fn next_random(&mut self, n: i64) -> Result<i64, String> {
@@ -441,9 +528,17 @@ impl Interpreter {
                 }
             }
         }
+        self.last_written = Some((req.var_name.to_ascii_lowercase(), req.index.clone()));
+        let target_label = match &req.index {
+            TargetIndex::Scalar => req.var_name.clone(),
+            TargetIndex::Array1D(i) => format!("{}[{i}]", req.var_name),
+            TargetIndex::Matrix2D(r, c) => format!("{}[{r}][{c}]", req.var_name),
+        };
+        let input_txt = raw.trim().to_string();
+        self.record_trace(format!("Leggi {target_label} ← {input_txt}"), String::new());
         self.console.push(ConsoleEntry {
             kind: ConsoleKind::Input,
-            text: raw.trim().to_string(),
+            text: input_txt,
             finished_line: true,
         });
         self.pending_input = None;
@@ -836,10 +931,17 @@ impl Interpreter {
                 }
                 match self.eval_expr(expression, program) {
                     Ok(val) => {
-                        if let Err(e) = self.assign_target(&var_name, idx, val) {
+                        let val_str = val.display_string();
+                        if let Err(e) = self.assign_target(&var_name, idx.clone(), val) {
                             self.fail(e.clone());
                             return StepResult::Error(e);
                         }
+                        let lbl = match idx {
+                            TargetIndex::Scalar => var_name,
+                            TargetIndex::Array1D(i) => format!("{var_name}[{i}]"),
+                            TargetIndex::Matrix2D(r, c) => format!("{var_name}[{r}][{c}]"),
+                        };
+                        self.record_trace(format!("{lbl} = {val_str}"), String::new());
                         StepResult::Continue
                     }
                     Err(e) => {
@@ -882,6 +984,7 @@ impl Interpreter {
             } => match self.eval_expr(expression, program) {
                 Ok(val) => {
                     let text = val.display_string();
+                    self.record_trace(format!("Scrivi {}", expression.trim()), text.clone());
                     if let Some(last) = self.console.last_mut() {
                         if last.kind == ConsoleKind::Output && !last.finished_line {
                             last.text.push_str(&text);
@@ -1102,8 +1205,9 @@ impl Interpreter {
             .call_stack
             .last_mut()
             .ok_or("Nessuno stack frame attivo.")?;
-        match idx {
+        match &idx {
             TargetIndex::Array1D(i) => {
+                let i = *i;
                 let entry = frame
                     .get_mut(name)
                     .ok_or_else(|| format!("Array '{}' non dichiarato.", name))?;
@@ -1116,12 +1220,12 @@ impl Interpreter {
                         ));
                     }
                     arr[i] = val.coerce_to(vt)?;
-                    Ok(())
                 } else {
-                    Err(format!("'{}' non è un array.", name))
+                    return Err(format!("'{}' non è un array.", name));
                 }
             }
             TargetIndex::Matrix2D(r, c) => {
+                let (r, c) = (*r, *c);
                 let entry = frame
                     .get_mut(name)
                     .ok_or_else(|| format!("Matrice '{}' non dichiarata.", name))?;
@@ -1134,24 +1238,23 @@ impl Interpreter {
                         ));
                     }
                     grid[r][c] = val.coerce_to(vt)?;
-                    Ok(())
                 } else {
-                    Err(format!("'{}' non è una matrice 2D.", name))
+                    return Err(format!("'{}' non è una matrice 2D.", name));
                 }
             }
             TargetIndex::Scalar => {
                 if let Some(entry) = frame.get_mut(name) {
                     let vt = entry.var_type;
                     entry.value = val.coerce_to(vt)?;
-                    Ok(())
                 } else {
                     // Comodità didattica: consente assegnazione anche se non ancora dichiarata esplicitamente
                     let vt = val.var_type();
                     frame.declare(name, vt, val);
-                    Ok(())
                 }
             }
         }
+        self.last_written = Some((name.to_ascii_lowercase(), idx));
+        Ok(())
     }
 
     fn fail(&mut self, msg: String) {
@@ -2208,5 +2311,26 @@ mod tests {
             out_mat.last().unwrap(),
             "Somma diagonale principale (3x3): 14"
         );
+    }
+
+    #[test]
+    fn records_trace_table_and_last_written_matrix_cell() {
+        let prog = Program::example_matrix_2d();
+        let mut interp = Interpreter::start(&prog);
+        let mut saw_matrix_write = false;
+        while !matches!(interp.step(&prog), StepResult::Finished) {
+            if matches!(
+                interp.last_written,
+                Some((ref name, TargetIndex::Matrix2D(2, 2))) if name == "mat"
+            ) {
+                saw_matrix_write = true;
+            }
+        }
+        assert!(saw_matrix_write);
+        assert!(!interp.trace_log.is_empty());
+        let csv = interp.trace_to_csv();
+        assert!(csv.starts_with("Passo,Istruzione,"));
+        assert!(csv.contains("mat[2][2] = 9"));
+        assert!(csv.contains("Somma diagonale principale (3x3): 14"));
     }
 }

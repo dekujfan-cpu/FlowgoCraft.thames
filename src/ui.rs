@@ -1,7 +1,8 @@
 use crate::canvas::{draw_mini_shape, export_function_svg, render_flowchart, CanvasAction};
 use crate::codegen::{generate_code, CodeLang, CodeTone};
 use crate::cpp_import::import_cpp;
-use crate::eval::{ConsoleKind, Interpreter, StepResult, Value};
+use crate::eval::{ConsoleKind, Interpreter, StepResult, TargetIndex, Value};
+use crate::grader::{run_test_suite, SuiteReport, TestCase, TestSuite};
 use crate::model::{
     read_text_lossy, ForDirection, Function, InsertLocation, Parameter, Program, Statement,
     StmtKind, TurnDirection, VarType,
@@ -55,6 +56,7 @@ impl ExecutionSpeed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RightPanelTab {
     Variables,
+    Trace,
     Code,
     Turtle,
 }
@@ -177,6 +179,14 @@ pub struct FlowApp {
     show_help: bool,
     show_mcp_info: bool,
     show_update_modal: bool,
+    show_grader: bool,
+
+    // Auto-Grader / Test automatici
+    grader_suite: TestSuite,
+    grader_report: Option<SuiteReport>,
+    grader_new_name: String,
+    grader_new_inputs: String,
+    grader_new_expected: String,
 
     // Auto-updater GitHub
     auto_check_updates: bool,
@@ -218,6 +228,7 @@ impl FlowApp {
             match saved.right_tab_idx {
                 1 => RightPanelTab::Code,
                 2 => RightPanelTab::Turtle,
+                3 => RightPanelTab::Trace,
                 _ => RightPanelTab::Variables,
             }
         };
@@ -266,6 +277,12 @@ impl FlowApp {
             show_help: false,
             show_mcp_info: false,
             show_update_modal: false,
+            show_grader: false,
+            grader_suite: TestSuite::empty(),
+            grader_report: None,
+            grader_new_name: String::new(),
+            grader_new_inputs: String::new(),
+            grader_new_expected: String::new(),
             auto_check_updates: saved.auto_check_updates,
             update_rx: None,
             available_update: None,
@@ -321,6 +338,7 @@ impl FlowApp {
             RightPanelTab::Variables => 0,
             RightPanelTab::Code => 1,
             RightPanelTab::Turtle => 2,
+            RightPanelTab::Trace => 3,
         };
         let settings = AppSettings {
             theme_name: self.palette.name.clone(),
@@ -678,6 +696,179 @@ impl FlowApp {
         }
     }
 
+    fn export_html_report(&mut self) {
+        let func = &self.program.functions[self.current_func];
+        let title = if self.program.metadata.name.trim().is_empty() {
+            func.name.clone()
+        } else {
+            self.program.metadata.name.clone()
+        };
+        let default_name = format!("{}_scheda.html", func.name);
+        if let Some(mut path) = rfd::FileDialog::new()
+            .add_filter("Scheda stampabile HTML (PDF / PNG)", &["html"])
+            .set_file_name(&default_name)
+            .save_file()
+        {
+            if path.extension().is_none() {
+                path.set_extension("html");
+            }
+            let svg = export_function_svg(func, &self.palette, false);
+            let esc = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+            };
+            let mut trace_html = String::new();
+            let mut console_html = String::new();
+            if let Some(interp) = &self.interp {
+                if !interp.trace_log.is_empty() {
+                    let mut var_cols: Vec<String> = Vec::new();
+                    for row in &interp.trace_log {
+                        for (n, _) in &row.vars {
+                            if !var_cols.iter().any(|c| c.eq_ignore_ascii_case(n)) {
+                                var_cols.push(n.clone());
+                            }
+                        }
+                    }
+                    trace_html.push_str("<h2>Tabella di Traccia</h2><table><thead><tr><th>Passo</th><th>Istruzione</th>");
+                    for col in &var_cols {
+                        trace_html.push_str(&format!("<th>{}</th>", esc(col)));
+                    }
+                    trace_html.push_str("<th>Output</th></tr></thead><tbody>");
+                    for row in &interp.trace_log {
+                        trace_html.push_str(&format!(
+                            "<tr><td>{}</td><td><code>{}</code></td>",
+                            row.step,
+                            esc(&row.stmt_text)
+                        ));
+                        for col in &var_cols {
+                            let v = row
+                                .vars
+                                .iter()
+                                .find(|(n, _)| n.eq_ignore_ascii_case(col))
+                                .map(|(_, v)| v.as_str())
+                                .unwrap_or("");
+                            trace_html.push_str(&format!("<td>{}</td>", esc(v)));
+                        }
+                        trace_html.push_str(&format!("<td>{}</td></tr>", esc(&row.output)));
+                    }
+                    trace_html.push_str("</tbody></table>");
+                }
+                if !interp.console.is_empty() {
+                    console_html.push_str("<h2>Output Console</h2><pre>");
+                    for c in &interp.console {
+                        console_html.push_str(&esc(&c.text));
+                        console_html.push('\n');
+                    }
+                    console_html.push_str("</pre>");
+                }
+            }
+            let html = format!(
+                r#"<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8"/>
+<title>{title_esc} — FlowgoCraft</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 20px; color: #1f2328; }}
+  .toolbar {{ display: flex; gap: 10px; align-items: center; padding: 12px 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 8px; margin-bottom: 20px; }}
+  .toolbar button {{ background: #ce422b; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }}
+  .toolbar button.sec {{ background: #24292f; }}
+  .diagram {{ text-align: center; border: 1px solid #e1e4e8; border-radius: 8px; padding: 16px; background: #fff; overflow-x: auto; }}
+  .diagram svg {{ max-width: 100%; height: auto; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }}
+  th, td {{ border: 1px solid #d0d7de; padding: 5px 8px; text-align: left; }}
+  th {{ background: #f6f8fa; }}
+  pre {{ background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 12px; overflow-x: auto; }}
+  @media print {{ .toolbar {{ display: none; }} body {{ margin: 0; max-width: none; }} }}
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <strong>FlowgoCraft v{ver}</strong>
+  <button onclick="window.print()">Stampa / Salva PDF</button>
+  <button class="sec" onclick="downloadPng()">Scarica Diagramma PNG (2x HD)</button>
+</div>
+<h1>{title_esc}</h1>
+<div class="diagram" id="diagram">{svg}</div>
+{console_html}
+{trace_html}
+<script>
+function downloadPng() {{
+  const svg = document.querySelector('#diagram svg');
+  if (!svg) return;
+  const data = new XMLSerializer().serializeToString(svg);
+  const blob = new Blob([data], {{ type: 'image/svg+xml;charset=utf-8' }});
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {{
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
+    const a = document.createElement('a');
+    a.download = '{fname_esc}.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  }};
+  img.src = url;
+}}
+</script>
+</body>
+</html>"#,
+                title_esc = esc(&title),
+                fname_esc = esc(&func.name),
+                ver = CURRENT_VERSION,
+                svg = svg,
+                console_html = console_html,
+                trace_html = trace_html
+            );
+            match fs::write(&path, html) {
+                Ok(()) => {
+                    self.status = format!(
+                        "Esportata scheda HTML/PDF/PNG: {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                }
+                Err(e) => self.status = format!("Errore esportazione scheda: {e}"),
+            }
+        }
+    }
+
+    fn export_trace_csv(&mut self) {
+        let Some(interp) = &self.interp else {
+            self.status = "Esegui prima il diagramma per generare la Tabella di Traccia.".into();
+            return;
+        };
+        let csv = interp.trace_to_csv();
+        let default_name = format!("{}_traccia.csv", self.program.functions[self.current_func].name);
+        if let Some(mut path) = rfd::FileDialog::new()
+            .add_filter("Tabella di Traccia CSV", &["csv"])
+            .set_file_name(&default_name)
+            .save_file()
+        {
+            if path.extension().is_none() {
+                path.set_extension("csv");
+            }
+            match fs::write(&path, csv) {
+                Ok(()) => {
+                    self.status = format!(
+                        "Esportata Tabella di Traccia CSV: {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                }
+                Err(e) => self.status = format!("Errore esportazione CSV: {e}"),
+            }
+        }
+    }
+
     fn import_schemes_dialog(&mut self, ctx: &egui::Context) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("Schemi colori Flowgorithm", &["zip", "fclr"])
@@ -1010,6 +1201,10 @@ impl FlowApp {
                             self.export_svg();
                             ui.close();
                         }
+                        if ui.button("Esporta scheda stampabile (.html / PDF / PNG)…").clicked() {
+                            self.export_html_report();
+                            ui.close();
+                        }
                         ui.separator();
                         if ui.button("Esci").clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1104,6 +1299,10 @@ impl FlowApp {
                         ui.separator();
                         if ui.button("Informazioni programma… (F4)").clicked() {
                             self.show_program_info = true;
+                            ui.close();
+                        }
+                        if ui.button("Test automatici (Auto-Grader)…").clicked() {
+                            self.show_grader = true;
                             ui.close();
                         }
                     });
@@ -1546,6 +1745,11 @@ impl FlowApp {
                         RightPanelTab::Variables,
                         "Variabili",
                     );
+                    ui.selectable_value(
+                        &mut self.right_layout,
+                        RightPanelTab::Trace,
+                        "Traccia",
+                    );
                     if !self.exam_mode {
                         ui.selectable_value(
                             &mut self.right_layout,
@@ -1582,6 +1786,7 @@ impl FlowApp {
                         ui.set_max_height(top_h);
                         match self.right_layout {
                             RightPanelTab::Variables => self.render_variable_watch(ui),
+                            RightPanelTab::Trace => self.render_trace_table(ui),
                             RightPanelTab::Code if !self.exam_mode => {
                                 self.render_source_code_viewer(ui)
                             }
@@ -1697,19 +1902,28 @@ impl FlowApp {
                                             .inner_margin(egui::Margin::symmetric(8, 5))
                                             .show(ui, |ui| {
                                                 ui.set_min_width(ui.available_width());
+                                                let var_key = entry.display_name.to_ascii_lowercase();
+                                                let last_wr = interp.last_written.as_ref();
+                                                let hl_bg = Color32::from_rgb(255, 232, 138);
                                                 match &entry.value {
                                                     Value::Array(_, items) => {
                                                         for (idx, item) in items.iter().enumerate() {
+                                                            let is_hl = matches!(
+                                                                last_wr,
+                                                                Some((k, TargetIndex::Array1D(i))) if k == &var_key && *i == idx
+                                                            );
                                                             ui.horizontal(|ui| {
                                                                 ui.label(
                                                                     egui::RichText::new(format!("[{idx}]"))
                                                                         .monospace()
                                                                         .color(Color32::GRAY),
                                                                 );
-                                                                ui.label(
-                                                                    egui::RichText::new(item.display_string())
-                                                                        .color(Color32::BLACK),
-                                                                );
+                                                                let mut rt = egui::RichText::new(item.display_string())
+                                                                    .color(Color32::BLACK);
+                                                                if is_hl {
+                                                                    rt = rt.strong().background_color(hl_bg);
+                                                                }
+                                                                ui.label(rt);
                                                             });
                                                         }
                                                     }
@@ -1749,7 +1963,12 @@ impl FlowApp {
                                                                                     .strong()
                                                                                     .color(Color32::DARK_GRAY),
                                                                             );
-                                                                            for cell in row {
+                                                                            for (c, cell) in row.iter().enumerate() {
+                                                                                let is_hl = matches!(
+                                                                                    last_wr,
+                                                                                    Some((k, TargetIndex::Matrix2D(rr, cc)))
+                                                                                        if k == &var_key && *rr == r && *cc == c
+                                                                                );
                                                                                 let txt = match cell {
                                                                                     Value::Unassigned(_) => "·".to_string(),
                                                                                     other => other.display_string(),
@@ -1759,11 +1978,13 @@ impl FlowApp {
                                                                                 } else {
                                                                                     Color32::BLACK
                                                                                 };
-                                                                                ui.label(
-                                                                                    egui::RichText::new(txt)
-                                                                                        .monospace()
-                                                                                        .color(col),
-                                                                                );
+                                                                                let mut rt = egui::RichText::new(txt)
+                                                                                    .monospace()
+                                                                                    .color(col);
+                                                                                if is_hl {
+                                                                                    rt = rt.strong().background_color(hl_bg);
+                                                                                }
+                                                                                ui.label(rt);
                                                                             }
                                                                             ui.end_row();
                                                                         }
@@ -1771,10 +1992,16 @@ impl FlowApp {
                                                             });
                                                     }
                                                     other => {
-                                                        ui.label(
-                                                            egui::RichText::new(other.display_string())
-                                                                .color(Color32::BLACK),
+                                                        let is_hl = matches!(
+                                                            last_wr,
+                                                            Some((k, TargetIndex::Scalar)) if k == &var_key
                                                         );
+                                                        let mut rt = egui::RichText::new(other.display_string())
+                                                            .color(Color32::BLACK);
+                                                        if is_hl {
+                                                            rt = rt.strong().background_color(hl_bg);
+                                                        }
+                                                        ui.label(rt);
                                                     }
                                                 }
                                             });
@@ -1785,6 +2012,101 @@ impl FlowApp {
                     }
                     ui.add_space(6.0);
                 }
+            });
+    }
+
+    /// Tabella di Traccia automatica passo-passo (Trace Table) con esportazione CSV.
+    fn render_trace_table(&mut self, ui: &mut egui::Ui) {
+        let mut do_export_csv = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Tabella di Traccia").strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let has_rows = self
+                    .interp
+                    .as_ref()
+                    .is_some_and(|i| !i.trace_log.is_empty());
+                if ui
+                    .add_enabled(has_rows, egui::Button::new("Esporta CSV…").small())
+                    .clicked()
+                {
+                    do_export_csv = true;
+                }
+                if let Some(interp) = &self.interp {
+                    ui.label(
+                        egui::RichText::new(format!("{} righe", interp.trace_log.len()))
+                            .small()
+                            .weak(),
+                    );
+                }
+            });
+        });
+        ui.separator();
+        if do_export_csv {
+            self.export_trace_csv();
+        }
+        let Some(interp) = &self.interp else {
+            ui.label(
+                egui::RichText::new(
+                    "Avvia l'esecuzione (F5 o Passo F10) per generare la Tabella di Traccia.",
+                )
+                .small()
+                .weak(),
+            );
+            return;
+        };
+        if interp.trace_log.is_empty() {
+            ui.label(
+                egui::RichText::new("Nessun passo ancora registrato.")
+                    .small()
+                    .weak(),
+            );
+            return;
+        }
+        let mut var_cols: Vec<String> = Vec::new();
+        for row in &interp.trace_log {
+            for (n, _) in &row.vars {
+                if !var_cols.iter().any(|c| c.eq_ignore_ascii_case(n)) {
+                    var_cols.push(n.clone());
+                }
+            }
+        }
+        egui::ScrollArea::both()
+            .id_salt("trace_table_scroll")
+            .auto_shrink([false, false])
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                egui::Grid::new("trace_table_grid")
+                    .striped(true)
+                    .spacing([10.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("#").strong().small());
+                        ui.label(egui::RichText::new("Istruzione").strong().small());
+                        for col in &var_cols {
+                            ui.label(egui::RichText::new(col).strong().small().monospace());
+                        }
+                        ui.label(egui::RichText::new("Output").strong().small());
+                        ui.end_row();
+
+                        for row in &interp.trace_log {
+                            ui.label(egui::RichText::new(row.step.to_string()).small().weak());
+                            ui.label(egui::RichText::new(&row.stmt_text).small().monospace());
+                            for col in &var_cols {
+                                let v = row
+                                    .vars
+                                    .iter()
+                                    .find(|(n, _)| n.eq_ignore_ascii_case(col))
+                                    .map(|(_, v)| v.as_str())
+                                    .unwrap_or("");
+                                ui.label(egui::RichText::new(v).small().monospace());
+                            }
+                            ui.label(
+                                egui::RichText::new(&row.output)
+                                    .small()
+                                    .color(Color32::from_rgb(25, 115, 60)),
+                            );
+                            ui.end_row();
+                        }
+                    });
             });
     }
 
@@ -3370,6 +3692,227 @@ impl FlowApp {
             }
             if !open {
                 self.show_update_modal = false;
+            }
+        }
+
+        // 10. Auto-Grader / Test automatici (.fctest.json)
+        if self.show_grader {
+            let mut open = true;
+            let mut run_now = false;
+            let mut load_suite = false;
+            let mut save_suite = false;
+            let mut remove_idx: Option<usize> = None;
+
+            egui::Window::new("Test automatici (Auto-Grader)")
+                .collapsible(false)
+                .open(&mut open)
+                .default_width(580.0)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Titolo suite:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.grader_suite.title)
+                                .desired_width(220.0),
+                        );
+                        if ui.button("Carica .fctest.json…").clicked() {
+                            load_suite = true;
+                        }
+                        if ui.button("Salva suite…").clicked() {
+                            save_suite = true;
+                        }
+                    });
+                    ui.separator();
+
+                    ui.label(egui::RichText::new("Casi di test:").strong());
+                    egui::ScrollArea::vertical()
+                        .id_salt("grader_cases_scroll")
+                        .max_height(210.0)
+                        .show(ui, |ui| {
+                            for (idx, c) in self.grader_suite.cases.iter().enumerate() {
+                                let res = self
+                                    .grader_report
+                                    .as_ref()
+                                    .and_then(|r| r.results.get(idx));
+                                ui.horizontal(|ui| {
+                                    if let Some(r) = res {
+                                        let (icon, col) = if r.passed {
+                                            ("✔", Color32::from_rgb(30, 145, 75))
+                                        } else {
+                                            ("✘", Color32::from_rgb(195, 45, 45))
+                                        };
+                                        ui.label(egui::RichText::new(icon).strong().color(col));
+                                    } else {
+                                        ui.label(egui::RichText::new("•").weak());
+                                    }
+                                    ui.label(egui::RichText::new(&c.name).strong());
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "in=[{}]  atteso=[{}]",
+                                            c.inputs.join(", "),
+                                            c.expected_contains.join(", ")
+                                        ))
+                                        .small()
+                                        .monospace()
+                                        .weak(),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("✕").clicked() {
+                                                remove_idx = Some(idx);
+                                            }
+                                        },
+                                    );
+                                });
+                                if let Some(r) = res {
+                                    if !r.passed {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "   → {} (ottenuto: '{}')",
+                                                r.reason,
+                                                r.actual_output.replace('\n', " | ")
+                                            ))
+                                            .small()
+                                            .color(Color32::from_rgb(195, 45, 45)),
+                                        );
+                                    }
+                                }
+                            }
+                        });
+
+                    ui.separator();
+                    ui.label(egui::RichText::new("Aggiungi caso di test:").small().strong());
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.grader_new_name)
+                                .desired_width(110.0)
+                                .hint_text("Nome test"),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.grader_new_inputs)
+                                .desired_width(150.0)
+                                .hint_text("Input (es. 5, 10)"),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.grader_new_expected)
+                                .desired_width(150.0)
+                                .hint_text("Output atteso (es. 15)"),
+                        );
+                        if ui.button("Aggiungi").clicked()
+                            && !self.grader_new_expected.trim().is_empty()
+                        {
+                            let name = if self.grader_new_name.trim().is_empty() {
+                                format!("Test {}", self.grader_suite.cases.len() + 1)
+                            } else {
+                                self.grader_new_name.trim().to_string()
+                            };
+                            let inputs: Vec<String> = self
+                                .grader_new_inputs
+                                .split(',')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            let expected_contains: Vec<String> = self
+                                .grader_new_expected
+                                .split(',')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            self.grader_suite.cases.push(TestCase {
+                                name,
+                                inputs,
+                                expected_contains,
+                                expected_last_line: None,
+                            });
+                            self.grader_new_name.clear();
+                            self.grader_new_inputs.clear();
+                            self.grader_new_expected.clear();
+                            self.grader_report = None;
+                        }
+                    });
+
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("▶ Esegui tutti i test")
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(Color32::from_rgb(35, 140, 80)),
+                            )
+                            .clicked()
+                        {
+                            run_now = true;
+                        }
+                        if let Some(rep) = &self.grader_report {
+                            let col = if rep.passed == rep.total && rep.total > 0 {
+                                Color32::from_rgb(30, 145, 75)
+                            } else {
+                                Color32::from_rgb(195, 70, 35)
+                            };
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Esito: {}/{} test superati",
+                                    rep.passed, rep.total
+                                ))
+                                .strong()
+                                .color(col),
+                            );
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Per valutare tutta la classe da terminale: flowgocraft --grade suite.fctest.json consegne/*.fprg --csv voti.csv",
+                        )
+                        .small()
+                        .weak(),
+                    );
+                });
+
+            if let Some(idx) = remove_idx {
+                self.grader_suite.cases.remove(idx);
+                self.grader_report = None;
+            }
+            if load_suite {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Test Suite FlowgoCraft (.fctest.json)", &["json"])
+                    .pick_file()
+                {
+                    match read_text_lossy(&path).and_then(|t| TestSuite::from_json(&t)) {
+                        Ok(suite) => {
+                            self.grader_suite = suite;
+                            self.grader_report = None;
+                            self.status = "Suite di test caricata.".into();
+                        }
+                        Err(e) => self.status = format!("Errore caricamento test suite: {e}"),
+                    }
+                }
+            }
+            if save_suite {
+                if let Some(mut path) = rfd::FileDialog::new()
+                    .add_filter("Test Suite FlowgoCraft (.fctest.json)", &["json"])
+                    .set_file_name("verifica.fctest.json")
+                    .save_file()
+                {
+                    if path.extension().is_none() {
+                        path.set_extension("json");
+                    }
+                    match fs::write(&path, self.grader_suite.to_json_pretty()) {
+                        Ok(()) => self.status = "Suite di test salvata.".into(),
+                        Err(e) => self.status = format!("Errore salvataggio suite: {e}"),
+                    }
+                }
+            }
+            if run_now {
+                let rep = run_test_suite(&self.program, &self.grader_suite);
+                self.status = format!("Auto-Grader: {}/{} test superati.", rep.passed, rep.total);
+                self.grader_report = Some(rep);
+            }
+            if !open {
+                self.show_grader = false;
             }
         }
     }

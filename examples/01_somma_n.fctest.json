@@ -1,0 +1,25 @@
+{
+  "title": "Verifica Biennio — Somma dei primi N numeri",
+  "cases": [
+    {
+      "name": "n = 1",
+      "inputs": ["1"],
+      "expected_contains": ["1"]
+    },
+    {
+      "name": "n = 5 (atteso 15)",
+      "inputs": ["5"],
+      "expected_contains": ["15"]
+    },
+    {
+      "name": "n = 10 (atteso 55)",
+      "inputs": ["10"],
+      "expected_contains": ["55"]
+    },
+    {
+      "name": "n = 100 (atteso 5050)",
+      "inputs": ["100"],
+      "expected_contains": ["5050"]
+    }
+  ]
+}

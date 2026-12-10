@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<flowgorithm fileversion="3.0">
+    <attributes>
+        <attribute name="name" value="Matrice 2D — Diagonale 3x3"/>
+        <attribute name="authors" value="FlowgoCraft Kit Docente"/>
+    </attributes>
+    <function name="Main" type="None" variable="">
+        <parameters/>
+        <body>
+            <declare name="mat" type="Integer" array="True" size="3" cols="3"/>
+            <declare name="i, j, diag" type="Integer" array="False" size=""/>
+            <assign variable="diag" expression="0"/>
+            <for variable="i" start="0" end="Rows(mat) - 1" direction="inc" step="1">
+                <for variable="j" start="0" end="Cols(mat) - 1" direction="inc" step="1">
+                    <assign variable="mat[i][j]" expression="(i + 1) * (j + 1)"/>
+                    <if expression="i == j">
+                        <then>
+                            <assign variable="diag" expression="diag + mat[i][j]"/>
+                        </then>
+                        <else/>
+                    </if>
+                </for>
+            </for>
+            <output expression="&quot;Somma diagonale principale (3x3): &quot; &amp; diag" newline="True"/>
+        </body>
+    </function>
+</flowgorithm>

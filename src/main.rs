@@ -2,6 +2,7 @@ mod canvas;
 mod codegen;
 mod cpp_import;
 mod eval;
+mod grader;
 mod mcp;
 mod model;
 mod settings;
@@ -74,6 +75,84 @@ fn run_cli_file(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn run_grade_cli(args: &[String]) -> Result<(), String> {
+    let Some(suite_path) = args.get(2) else {
+        return Err(
+            "Uso: flowgocraft --grade <suite.fctest.json> <file1.fprg> [file2 ...] [--csv report.csv]"
+                .into(),
+        );
+    };
+    let suite_text = read_text_lossy(Path::new(suite_path))?;
+    let suite = grader::TestSuite::from_json(&suite_text)?;
+    let mut csv_out: Option<String> = None;
+    let mut files: Vec<String> = Vec::new();
+    let mut i = 3usize;
+    while i < args.len() {
+        if args[i] == "--csv" {
+            if let Some(p) = args.get(i + 1) {
+                csv_out = Some(p.clone());
+                i += 2;
+                continue;
+            } else {
+                return Err("Manca il percorso del file dopo --csv.".into());
+            }
+        }
+        files.push(args[i].clone());
+        i += 1;
+    }
+    if files.is_empty() {
+        return Err("Specifica almeno un file .fprg / .cpp da valutare.".into());
+    }
+
+    println!("=== Auto-Grader: {} ({} test) ===", suite.title, suite.cases.len());
+    let mut rows = Vec::new();
+    let mut all_passed = true;
+    for f in &files {
+        match load_program_from_file(Path::new(f)) {
+            Ok(prog) => {
+                let rep = grader::run_test_suite(&prog, &suite);
+                let ok = rep.passed == rep.total && rep.total > 0;
+                if !ok {
+                    all_passed = false;
+                }
+                let badge = if ok { "OK  " } else { "FAIL" };
+                println!("{badge} [{:>2}/{:<2}] {f}", rep.passed, rep.total);
+                for c in &rep.results {
+                    if !c.passed {
+                        println!("       ✗ {}: {}", c.name, c.reason);
+                    }
+                }
+                rows.push(grader::StudentGradeRow {
+                    file: f.clone(),
+                    passed: rep.passed,
+                    total: rep.total,
+                    error: None,
+                });
+            }
+            Err(e) => {
+                all_passed = false;
+                println!("ERR  [ 0/{:<2}] {f}: {e}", suite.cases.len());
+                rows.push(grader::StudentGradeRow {
+                    file: f.clone(),
+                    passed: 0,
+                    total: suite.cases.len(),
+                    error: Some(e),
+                });
+            }
+        }
+    }
+    if let Some(csv_path) = csv_out {
+        let csv = grader::class_report_to_csv(&rows);
+        std::fs::write(&csv_path, csv)
+            .map_err(|e| format!("Impossibile salvare il report CSV '{csv_path}': {e}"))?;
+        println!("Report CSV salvato in: {csv_path}");
+    }
+    if !all_passed {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn print_usage() {
     println!(
         "FlowgoCraft v{}\n\
@@ -83,6 +162,7 @@ fn print_usage() {
          \x20 flowgocraft --exam [file.fprg]                 Avvia in Modalità Verifica (blocca Codifica, C++, AI/MCP)\n\
          \x20 flowgocraft --cli <file>                       Esegue il diagramma da terminale\n\
          \x20 flowgocraft --check <file1> [file2 ...]        Valida in batch file .fprg / .cpp\n\
+         \x20 flowgocraft --grade <suite.json> <file...>     Corregge automaticamente una o più consegne (--csv opzionale)\n\
          \x20 flowgocraft --mcp                              Avvia il server MCP su stdio\n\
          \x20 flowgocraft --version                          Mostra la versione corrente\n\
          \x20 flowgocraft --help                             Mostra questo messaggio",
@@ -137,6 +217,12 @@ fn main() {
             }
             println!("Totale: {ok} OK, {fail} errori");
             if fail > 0 {
+                std::process::exit(1);
+            }
+        }
+        Some("--grade") => {
+            if let Err(e) = run_grade_cli(&args) {
+                eprintln!("Errore: {e}");
                 std::process::exit(1);
             }
         }

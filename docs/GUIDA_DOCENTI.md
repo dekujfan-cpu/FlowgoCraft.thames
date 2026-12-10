@@ -88,6 +88,15 @@ for f in consegne/*.fprg; do
 done
 ```
 
+### Auto-Grader automatico su tutta la classe (`--grade`)
+Crea una suite di test `.fctest.json` (anche direttamente dall'interfaccia grafica in `Programma → Test automatici (Auto-Grader)…`, vedi esempi in `examples/`) e valuta l'intera classe in 1 secondo:
+
+```bash
+flowgocraft --grade verifica.fctest.json consegne/*.fprg --csv risultati_classe.csv
+```
+
+Il file `risultati_classe.csv` si apre subito in Excel o Google Fogli con colonne `File, Superati, Totali, Percentuale, Esito, Dettagli`.
+
 ---
 
 ## 5. Esempi pronti per il biennio e triennio
@@ -98,5 +107,5 @@ Nel menu `File → Esempi pronti` (disponibile fuori dalla Modalità Verifica) s
 2. **Somma dei primi N numeri** (ciclo `Per` + accumulatore)
 3. **Massimo di N numeri** (ciclo `Per` + selezione `Se` annidata)
 4. **Media voti con Array 1D** (dichiarazione array dinamico, caricamento e somma)
-5. **Matrice 2D (Diagonale 3×3)** (dichiarazione `Intero mat[3][3]`, doppi cicli con `Rows(mat)` / `Cols(mat)` e griglia Variabili 2D)
+5. **Matrice 2D (Diagonale 3×3)** (dichiarazione `Intero mat[3][3]`, doppi cicli con `Rows(mat)` / `Cols(mat)` e griglia Variabili 2D con evidenziazione della cella modificata)
 6. **Stella con Grafica Tartaruga** (pensiero computazionale e geometria)

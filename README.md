@@ -37,11 +37,13 @@ Blocca la generazione codice, l'importazione C++, gli esempi pronti, il server A
 | --- | :---: | :---: |
 | **Windows, macOS (Apple Silicon & Intel) e Linux nativi** | Solo Windows | **Tutti e 3 nativi** |
 | **Matrici 2D native (`mat[i][j]`, `Rows`, `Cols`, griglia Variabili)** | No | **Sì (100% retrocompatibile)** |
+| **Evidenziazione cella modificata + Tabella di Traccia (CSV)** | No | **Sì** |
+| **Auto-Grader per docenti (GUI + CLI `--grade` con report CSV)** | No | **Sì** |
+| **Scheda stampabile HTML/PDF + Download PNG 2× HD per Classroom** | No | **Sì** |
 | **Installazione senza privilegi di amministratore / Portable** | No | **Sì** |
 | **Compatibilità file `.fprg` XML** | Sì | **100% compatibile** |
 | **Modalità Verifica (`--exam`) per verifiche in classe** | No | **Sì (blocca Codifica, C++, AI/MCP)** |
 | **Importazione codice C++ (`.cpp`) in diagramma di flusso** | No | **Sì (inclusi vettori e matrici 2D)** |
-| **Esecuzione e verifica batch da terminale (`--cli`, `--check`)** | No | **Sì** |
 | **Open-source (Licenza MIT) con aggiornamenti automatici** | No | **Sì** |
 
 > **Retrocompatibilità garantita al 100%**: se un diagramma usa solo variabili scalari e array 1D, il file `.fprg` salvato da FlowgoCraft è **identico allo standard Flowgorithm v3** (nessun attributo extra nell'XML) e si riapre senza problemi anche nel vecchio Flowgorithm.
@@ -50,7 +52,7 @@ Blocca la generazione codice, l'importazione C++, gli esempi pronti, il server A
 
 ## Download e installazione rapida
 
-Scarica il pacchetto per il tuo sistema operativo dalla pagina **[GitHub Releases](https://github.com/nicsolas/flowgorithm-rust/releases/latest)**:
+Scarica il pacchetto per il tuo sistema operativo dalla pagina **[GitHub Releases](https://github.com/nicsolas/FlowgoCraft/releases/latest)**:
 
 ### Windows (`x86_64`)
 1. Scarica **`flowgocraft-windows-x86_64.zip`** ed estrailo.
@@ -75,20 +77,23 @@ Scarica il pacchetto per il tuo sistema operativo dalla pagina **[GitHub Release
 - **Tutte le istruzioni Flowgorithm + Matrici 2D**: `Dichiarazione` (`Intero`, `Reale`, `Stringa`, `Booleano`, `Array 1D` e **`Matrice 2D`**), `Assegnazione`, `Leggi`, `Scrivi`, `Se`, `Mentre`, `Fai`, `Per`, `Chiamata` e funzioni utente, `Commento`, `Punto di arresto` (anche condizionale) e **Grafica Tartaruga** (`Avanza`, `Ruota`, `Punto iniziale`).
 - **Formato `.fprg` XML + importazione C++ (`.cpp`)**: apertura e salvataggio nel formato ufficiale `.fprg`, importazione diretta di sorgenti C++ (`File → Importa codice C++ (.cpp)…`, incluse matrici `int m[r][c]`) e retrocompatibilità con `.flow`.
 - **Modalità Verifica (`--exam`)**: progettata per i laboratori scolastici. Disabilita la finestra di generazione codice, l'importazione C++, gli esempi pronti, il server MCP e i controlli di rete, mostrando un badge rosso **`MODALITÀ VERIFICA`** visibile a colpo d'occhio dal docente.
+- **Auto-Grader / Test automatici (`.fctest.json`)**: sia da GUI (`Programma → Test automatici (Auto-Grader)…`) sia da riga di comando (`--grade`), permette ai docenti di verificare automaticamente tutte le consegne `.fprg` della classe ed esportare i risultati in CSV.
 - **Pannelli interattivi**:
-  - **Finestra Variabili**: schede colorate per tipo con supporto array 1D e **griglia tabellare 2D** per le matrici.
+  - **Finestra Variabili**: schede colorate per tipo con supporto array 1D, **griglia tabellare 2D** per le matrici ed **evidenziazione in tempo reale dell'ultima cella/variabile modificata**.
+  - **Tabella di Traccia (`Traccia`)**: registra automaticamente l'evoluzione passo-passo delle variabili e dell'output, con esportazione 1-click in **CSV**.
   - **Console**: modalità fumetti o testo semplice con barra di input integrata.
   - **Finestra Codifica**: generazione codice in tempo reale in **Python, C++, Java, JavaScript, C# e Pseudocodice** con evidenziazione sincronizzata ai blocchi.
   - **Grafica Tartaruga**: rendering vettoriale dei tracciati.
-- **Esempi didattici integrati**: *Pari o Dispari*, *Somma dei primi N numeri*, *Massimo di N numeri*, *Media voti (Array 1D)*, *Matrice 2D (Diagonale 3×3)* e *Stella Tartaruga*.
-- **127+ schemi colori `.fclr`** inclusi ed **esportazione vettoriale `.svg`** pulita (senza filigrane).
+- **Esportazione per Google Classroom**: esportazione vettoriale `.svg` pulita + **Scheda stampabile `.html`** con diagramma, Tabella di Traccia, Console e pulsanti integrati **Stampa / Salva PDF** e **Scarica PNG (2× HD)**.
+- **Esempi didattici integrati + Kit Docente (`examples/`)**: *Pari o Dispari*, *Somma dei primi N numeri*, *Massimo di N numeri*, *Media voti (Array 1D)*, *Matrice 2D (Diagonale 3×3)* e *Stella Tartaruga*.
+- **127+ schemi colori `.fclr`** inclusi (con persistenza del tema scelto).
 - **Server MCP integrato (`--mcp`)**: opzionale, per collegare assistenti AI esterni durante lo studio a casa (automaticamente disabilitato in Modalità Verifica).
 
 ---
 
 ## Documentazione per scuole e docenti
 
-- **[Guida per Docenti e Tecnici di Laboratorio](docs/GUIDA_DOCENTI.md)**: migrazione da Flowgorithm in 2 minuti, configurazione della Modalità Verifica (`--exam`), verifica batch e correzione automatica dei compiti con `--check` e `--cli`.
+- **[Guida per Docenti e Tecnici di Laboratorio](docs/GUIDA_DOCENTI.md)**: migrazione da Flowgorithm in 2 minuti, configurazione della Modalità Verifica (`--exam`), Auto-Grader `--grade` e correzione automatica delle verifiche.
 - **[Come contribuire](CONTRIBUTING.md)**: segnalazione bug, proposte didattiche e sviluppo.
 
 ---
@@ -103,10 +108,10 @@ flowgocraft [esempio.fprg]
 flowgocraft --exam [traccia.fprg]
 
 # Esecuzione di un diagramma .fprg o sorgente .cpp da terminale
-flowgocraft --cli esempio.fprg
+flowgocraft --cli examples/01_somma_n.fprg
 
-# Esecuzione automatica con input da pipe (utile per correggere verifiche)
-printf "5\n" | flowgocraft --cli somma.fprg
+# Auto-Grader: valuta automaticamente tutta la classe ed esporta voti.csv
+flowgocraft --grade examples/01_somma_n.fctest.json examples/01_somma_n.fprg --csv voti.csv
 
 # Validazione batch di una cartella di consegne .fprg
 flowgocraft --check consegne/*.fprg

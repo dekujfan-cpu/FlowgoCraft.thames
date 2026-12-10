@@ -1,0 +1,10 @@
+{
+  "title": "Verifica Triennio — Matrice 2D Diagonale 3x3",
+  "cases": [
+    {
+      "name": "Diagonale principale 1 + 4 + 9 = 14",
+      "inputs": [],
+      "expected_contains": ["14"]
+    }
+  ]
+}
