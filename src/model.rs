@@ -77,6 +77,7 @@ pub struct Parameter {
     pub name: String,
     pub var_type: VarType,
     pub is_array: bool,
+    pub is_matrix: bool,
 }
 
 /// Istruzione strutturata di un diagramma di flusso Flowgorithm.
@@ -87,6 +88,8 @@ pub enum StmtKind {
         var_type: VarType,
         is_array: bool,
         array_size: String,
+        /// Se non vuoto (con `is_array == true`), indica una Matrice 2D (`righe = array_size`, `colonne = array_cols`).
+        array_cols: String,
     },
     Assign {
         variable: String,
@@ -186,9 +189,18 @@ impl Statement {
                 var_type,
                 is_array,
                 array_size,
+                array_cols,
             } => {
                 if self.is_incomplete() {
                     "Dichiarazione".into()
+                } else if *is_array && !array_cols.trim().is_empty() {
+                    format!(
+                        "{} {}[{}][{}]",
+                        var_type.label_it(),
+                        names.join(", "),
+                        array_size.trim(),
+                        array_cols.trim()
+                    )
                 } else if *is_array {
                     format!(
                         "{} {}[{}]",
@@ -351,7 +363,9 @@ impl Function {
                 .params
                 .iter()
                 .map(|p| {
-                    if p.is_array {
+                    if p.is_matrix {
+                        format!("{} {}[][]", p.var_type.label_it(), p.name)
+                    } else if p.is_array {
                         format!("{} {}[]", p.var_type.label_it(), p.name)
                     } else {
                         format!("{} {}", p.var_type.label_it(), p.name)
@@ -494,6 +508,7 @@ impl Program {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -557,6 +572,7 @@ impl Program {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(p.alloc_id(), StmtKind::TurtleHome),
@@ -603,6 +619,7 @@ impl Program {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -655,6 +672,7 @@ impl Program {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -664,6 +682,7 @@ impl Program {
                     var_type: VarType::Real,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -755,6 +774,7 @@ impl Program {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -777,6 +797,7 @@ impl Program {
                     var_type: VarType::Real,
                     is_array: true,
                     array_size: "n".into(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -786,6 +807,7 @@ impl Program {
                     var_type: VarType::Real,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -847,6 +869,93 @@ impl Program {
         p
     }
 
+    /// Esempio didattico: tavola pitagorica 3x3 e somma della diagonale principale (Matrice 2D).
+    pub fn example_matrix_2d() -> Self {
+        let mut p = Self::new();
+        let stmts = vec![
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["mat".into()],
+                    var_type: VarType::Integer,
+                    is_array: true,
+                    array_size: "3".into(),
+                    array_cols: "3".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Declare {
+                    names: vec!["i".into(), "j".into(), "diag".into()],
+                    var_type: VarType::Integer,
+                    is_array: false,
+                    array_size: String::new(),
+                    array_cols: String::new(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Assign {
+                    variable: "diag".into(),
+                    expression: "0".into(),
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::For {
+                    variable: "i".into(),
+                    start: "0".into(),
+                    end: "Rows(mat) - 1".into(),
+                    direction: ForDirection::Increasing,
+                    step: "1".into(),
+                    body: vec![Statement::new(
+                        p.alloc_id(),
+                        StmtKind::For {
+                            variable: "j".into(),
+                            start: "0".into(),
+                            end: "Cols(mat) - 1".into(),
+                            direction: ForDirection::Increasing,
+                            step: "1".into(),
+                            body: vec![
+                                Statement::new(
+                                    p.alloc_id(),
+                                    StmtKind::Assign {
+                                        variable: "mat[i][j]".into(),
+                                        expression: "(i + 1) * (j + 1)".into(),
+                                    },
+                                ),
+                                Statement::new(
+                                    p.alloc_id(),
+                                    StmtKind::If {
+                                        condition: "i == j".into(),
+                                        true_branch: vec![Statement::new(
+                                            p.alloc_id(),
+                                            StmtKind::Assign {
+                                                variable: "diag".into(),
+                                                expression: "diag + mat[i][j]".into(),
+                                            },
+                                        )],
+                                        false_branch: Vec::new(),
+                                    },
+                                ),
+                            ],
+                        },
+                    )],
+                },
+            ),
+            Statement::new(
+                p.alloc_id(),
+                StmtKind::Output {
+                    expression: "\"Somma diagonale principale (3x3): \" & diag".into(),
+                    newline: true,
+                },
+            ),
+        ];
+        p.functions[0].body = stmts;
+        p.metadata.name = "Matrice 2D (Diagonale 3x3)".into();
+        p
+    }
+
     // =========================================================================
     // Serializzazione e Parsing XML .fprg (Formato ufficiale Flowgorithm)
     // =========================================================================
@@ -885,12 +994,20 @@ impl Program {
             } else {
                 out.push_str("        <parameters>\n");
                 for param in &func.params {
-                    out.push_str(&format!(
-                        "            <parameter name=\"{}\" type=\"{}\" array=\"{}\"/>\n",
-                        xml_escape(&param.name),
-                        param.var_type.fprg_name(),
-                        if param.is_array { "True" } else { "False" }
-                    ));
+                    if param.is_matrix {
+                        out.push_str(&format!(
+                            "            <parameter name=\"{}\" type=\"{}\" array=\"True\" matrix=\"True\"/>\n",
+                            xml_escape(&param.name),
+                            param.var_type.fprg_name()
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "            <parameter name=\"{}\" type=\"{}\" array=\"{}\"/>\n",
+                            xml_escape(&param.name),
+                            param.var_type.fprg_name(),
+                            if param.is_array { "True" } else { "False" }
+                        ));
+                    }
                 }
                 out.push_str("        </parameters>\n");
             }
@@ -1046,6 +1163,7 @@ impl Program {
                                     var_type: *vt,
                                     is_array: false,
                                     array_size: String::new(),
+                    array_cols: String::new(),
                                 },
                             ));
                         }
@@ -1065,6 +1183,7 @@ impl Program {
                                         var_type: VarType::Real,
                                         is_array: false,
                                         array_size: String::new(),
+                    array_cols: String::new(),
                                     },
                                 ));
                             }
@@ -1428,14 +1547,25 @@ fn write_stmts_xml(stmts: &[Statement], indent: usize, out: &mut String) {
                 var_type,
                 is_array,
                 array_size,
+                array_cols,
             } => {
-                out.push_str(&format!(
-                    "{pad}<declare name=\"{}\" type=\"{}\" array=\"{}\" size=\"{}\"/>\n",
-                    xml_escape(&names.join(", ")),
-                    var_type.fprg_name(),
-                    if *is_array { "True" } else { "False" },
-                    xml_escape(array_size)
-                ));
+                if *is_array && !array_cols.trim().is_empty() {
+                    out.push_str(&format!(
+                        "{pad}<declare name=\"{}\" type=\"{}\" array=\"True\" size=\"{}\" cols=\"{}\"/>\n",
+                        xml_escape(&names.join(", ")),
+                        var_type.fprg_name(),
+                        xml_escape(array_size),
+                        xml_escape(array_cols)
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "{pad}<declare name=\"{}\" type=\"{}\" array=\"{}\" size=\"{}\"/>\n",
+                        xml_escape(&names.join(", ")),
+                        var_type.fprg_name(),
+                        if *is_array { "True" } else { "False" },
+                        xml_escape(array_size)
+                    ));
+                }
             }
             StmtKind::Assign {
                 variable,
@@ -1710,14 +1840,19 @@ fn parse_function_inner(
                     .get("type")
                     .and_then(|s| VarType::parse(s))
                     .unwrap_or(VarType::Integer);
-                let is_array = attrs
-                    .get("array")
+                let is_matrix = attrs
+                    .get("matrix")
                     .is_some_and(|s| s.eq_ignore_ascii_case("true"));
+                let is_array = is_matrix
+                    || attrs
+                        .get("array")
+                        .is_some_and(|s| s.eq_ignore_ascii_case("true"));
                 if !pname.is_empty() {
                     func.params.push(Parameter {
                         name: pname,
                         var_type: ptype,
                         is_array,
+                        is_matrix,
                     });
                 }
             }
@@ -1766,6 +1901,7 @@ fn parse_stmts_until(
                             .get("array")
                             .is_some_and(|s| s.eq_ignore_ascii_case("true"));
                         let array_size = attrs.get("size").cloned().unwrap_or_default();
+                        let array_cols = attrs.get("cols").cloned().unwrap_or_default();
                         Statement::new(
                             id,
                             StmtKind::Declare {
@@ -1773,6 +1909,7 @@ fn parse_stmts_until(
                                 var_type,
                                 is_array,
                                 array_size,
+                                array_cols,
                             },
                         )
                     }
@@ -1983,6 +2120,7 @@ mod tests {
             Program::example_sum_loop(),
             Program::example_max_of_n(),
             Program::example_array_average(),
+            Program::example_matrix_2d(),
             Program::example_turtle_star(),
         ];
         for ex in examples {
@@ -1992,5 +2130,12 @@ mod tests {
             assert_eq!(parsed.metadata.name, ex.metadata.name);
             assert_eq!(parsed.count_statements(0), ex.count_statements(0));
         }
+        // Verifica retrocompatibilità 100%: senza matrici, nessun attributo cols= o matrix= nell'XML
+        let xml_1d = Program::example_array_average().to_fprg_xml();
+        assert!(!xml_1d.contains("cols="));
+        assert!(!xml_1d.contains("matrix="));
+        // Con matrici, cols= è serializzato e ricaricato fedelmente
+        let xml_2d = Program::example_matrix_2d().to_fprg_xml();
+        assert!(xml_2d.contains("cols=\"3\""));
     }
 }

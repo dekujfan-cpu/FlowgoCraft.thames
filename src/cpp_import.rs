@@ -319,17 +319,26 @@ impl CppParser {
                 if let Some(CppTok::Ident(pname)) = self.peek().cloned() {
                     self.pos += 1;
                     let mut is_array = false;
+                    let mut is_matrix = false;
                     if self.eat_sym("[") {
                         is_array = true;
                         while self.pos < self.tokens.len() && !self.is_sym("]") {
                             self.pos += 1;
                         }
                         self.eat_sym("]");
+                        if self.eat_sym("[") {
+                            is_matrix = true;
+                            while self.pos < self.tokens.len() && !self.is_sym("]") {
+                                self.pos += 1;
+                            }
+                            self.eat_sym("]");
+                        }
                     }
                     params.push(Parameter {
                         name: pname,
                         var_type: vt,
                         is_array,
+                        is_matrix,
                     });
                 }
             } else {
@@ -448,13 +457,38 @@ impl CppParser {
                 } else {
                     tokens_to_expr(&size_toks)
                 };
-                // Ignora eventuale inizializzatore `= { ... }`
+                // Eventuale seconda dimensione per Matrice 2D: `int m[r][c];`
+                let mut cols_expr = String::new();
+                if self.eat_sym("[") {
+                    let mut col_toks = Vec::new();
+                    while self.pos < self.tokens.len() && !self.is_sym("]") {
+                        col_toks.push(self.tokens[self.pos].clone());
+                        self.pos += 1;
+                    }
+                    self.eat_sym("]");
+                    cols_expr = if col_toks.is_empty() {
+                        "10".to_string()
+                    } else {
+                        tokens_to_expr(&col_toks)
+                    };
+                }
+                // Eventuale inizializzatore `= { ... }` (1D)
                 if self.eat_sym("=") && self.eat_sym("{") {
                     let mut idx = 0usize;
                     let mut elem_toks = Vec::new();
-                    while self.pos < self.tokens.len() && !self.is_sym("}") {
-                        if self.eat_sym(",") {
-                            if !elem_toks.is_empty() {
+                    let mut brace_depth = 0i32;
+                    while self.pos < self.tokens.len() {
+                        if brace_depth == 0 && self.is_sym("}") {
+                            break;
+                        }
+                        if self.is_sym("{") {
+                            brace_depth += 1;
+                            self.pos += 1;
+                        } else if self.is_sym("}") {
+                            brace_depth -= 1;
+                            self.pos += 1;
+                        } else if brace_depth == 0 && self.eat_sym(",") {
+                            if !elem_toks.is_empty() && cols_expr.is_empty() {
                                 init_assigns.push((format!("{name}[{idx}]"), tokens_to_expr(&elem_toks)));
                                 elem_toks.clear();
                                 idx += 1;
@@ -464,7 +498,7 @@ impl CppParser {
                             self.pos += 1;
                         }
                     }
-                    if !elem_toks.is_empty() {
+                    if !elem_toks.is_empty() && cols_expr.is_empty() {
                         init_assigns.push((format!("{name}[{idx}]"), tokens_to_expr(&elem_toks)));
                     }
                     self.eat_sym("}");
@@ -477,6 +511,7 @@ impl CppParser {
                         var_type,
                         is_array: true,
                         array_size: size_expr,
+                        array_cols: cols_expr,
                     },
                 ));
             } else {
@@ -516,6 +551,7 @@ impl CppParser {
                         var_type,
                         is_array: false,
                         array_size: String::new(),
+                        array_cols: String::new(),
                     },
                 ),
             );
@@ -650,6 +686,7 @@ impl CppParser {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                        array_cols: String::new(),
                 },
             ));
         }
@@ -761,6 +798,7 @@ impl CppParser {
                             var_type: VarType::Integer,
                             is_array: false,
                             array_size: String::new(),
+                        array_cols: String::new(),
                         },
                     ));
                 }

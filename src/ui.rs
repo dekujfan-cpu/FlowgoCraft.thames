@@ -90,6 +90,7 @@ struct FunctionEditor {
     new_param_name: String,
     new_param_type: VarType,
     new_param_array: bool,
+    new_param_matrix: bool,
     error: Option<String>,
 }
 
@@ -977,6 +978,14 @@ impl FlowApp {
                                     );
                                     ui.close();
                                 }
+                                if ui.button("Matrice 2D (Diagonale 3×3)").clicked() {
+                                    self.load_example(
+                                        Program::example_matrix_2d(),
+                                        "Matrice 2D (Diagonale 3×3)",
+                                        false,
+                                    );
+                                    ui.close();
+                                }
                                 if ui.button("Stella con Grafica Tartaruga").clicked() {
                                     self.load_example(
                                         Program::example_turtle_star(),
@@ -1704,6 +1713,63 @@ impl FlowApp {
                                                             });
                                                         }
                                                     }
+                                                    Value::Matrix(_, grid) => {
+                                                        let rows = grid.len();
+                                                        let cols = grid.first().map_or(0, Vec::len);
+                                                        ui.label(
+                                                            egui::RichText::new(format!("Matrice {rows}×{cols}"))
+                                                                .small()
+                                                                .weak(),
+                                                        );
+                                                        egui::ScrollArea::horizontal()
+                                                            .id_salt(format!("mat_scroll_{}", entry.display_name))
+                                                            .show(ui, |ui| {
+                                                                egui::Grid::new(format!("mat_grid_{}", entry.display_name))
+                                                                    .striped(true)
+                                                                    .spacing([6.0, 3.0])
+                                                                    .show(ui, |ui| {
+                                                                        // Intestazione colonne
+                                                                        ui.label(egui::RichText::new("r\\c").monospace().small().color(Color32::GRAY));
+                                                                        for c in 0..cols {
+                                                                            ui.label(
+                                                                                egui::RichText::new(format!("[{c}]"))
+                                                                                    .monospace()
+                                                                                    .small()
+                                                                                    .strong()
+                                                                                    .color(Color32::DARK_GRAY),
+                                                                            );
+                                                                        }
+                                                                        ui.end_row();
+                                                                        // Righe della matrice
+                                                                        for (r, row) in grid.iter().enumerate() {
+                                                                            ui.label(
+                                                                                egui::RichText::new(format!("[{r}]"))
+                                                                                    .monospace()
+                                                                                    .small()
+                                                                                    .strong()
+                                                                                    .color(Color32::DARK_GRAY),
+                                                                            );
+                                                                            for cell in row {
+                                                                                let txt = match cell {
+                                                                                    Value::Unassigned(_) => "·".to_string(),
+                                                                                    other => other.display_string(),
+                                                                                };
+                                                                                let col = if matches!(cell, Value::Unassigned(_)) {
+                                                                                    Color32::GRAY
+                                                                                } else {
+                                                                                    Color32::BLACK
+                                                                                };
+                                                                                ui.label(
+                                                                                    egui::RichText::new(txt)
+                                                                                        .monospace()
+                                                                                        .color(col),
+                                                                                );
+                                                                            }
+                                                                            ui.end_row();
+                                                                        }
+                                                                    });
+                                                            });
+                                                    }
                                                     other => {
                                                         ui.label(
                                                             egui::RichText::new(other.display_string())
@@ -2174,6 +2240,7 @@ impl FlowApp {
                                 var_type: VarType::Integer,
                                 is_array: false,
                                 array_size: String::new(),
+                                array_cols: String::new(),
                             },
                             true,
                         ));
@@ -2494,6 +2561,7 @@ impl FlowApp {
                         var_type,
                         is_array,
                         array_size,
+                        array_cols,
                         ..
                     } => {
                         ui.label("Nomi variabili (separati da virgola, es. a, b, somma):");
@@ -2515,12 +2583,63 @@ impl FlowApp {
                                     ui.radio_value(var_type, vt, vt.label_it());
                                 }
                             });
-                            ui.add_space(40.0);
+                            ui.add_space(32.0);
                             ui.vertical(|ui| {
-                                ui.checkbox(is_array, "Array (vettore 1D)?");
-                                if *is_array {
+                                ui.label("Struttura:");
+                                let mut mode: u8 = if !*is_array {
+                                    0
+                                } else if array_cols.trim().is_empty() {
+                                    1
+                                } else {
+                                    2
+                                };
+                                let prev_mode = mode;
+                                ui.radio_value(&mut mode, 0, "Scalare");
+                                ui.radio_value(&mut mode, 1, "Array (vettore 1D)");
+                                ui.radio_value(&mut mode, 2, "Matrice 2D (righe × colonne)");
+                                if mode != prev_mode {
+                                    match mode {
+                                        0 => {
+                                            *is_array = false;
+                                            array_size.clear();
+                                            array_cols.clear();
+                                        }
+                                        1 => {
+                                            *is_array = true;
+                                            if array_size.trim().is_empty() {
+                                                *array_size = "10".into();
+                                            }
+                                            array_cols.clear();
+                                        }
+                                        _ => {
+                                            *is_array = true;
+                                            if array_size.trim().is_empty() {
+                                                *array_size = "3".into();
+                                            }
+                                            if array_cols.trim().is_empty() {
+                                                *array_cols = "3".into();
+                                            }
+                                        }
+                                    }
+                                }
+                                if mode == 1 {
+                                    ui.add_space(4.0);
                                     ui.label("Dimensione array:");
                                     ui.text_edit_singleline(array_size);
+                                } else if mode == 2 {
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label("Righe:");
+                                        ui.add(
+                                            egui::TextEdit::singleline(array_size)
+                                                .desired_width(70.0),
+                                        );
+                                        ui.label("Colonne:");
+                                        ui.add(
+                                            egui::TextEdit::singleline(array_cols)
+                                                .desired_width(70.0),
+                                        );
+                                    });
                                 }
                             });
                         });
@@ -2704,6 +2823,7 @@ impl FlowApp {
             new_param_name: String::new(),
             new_param_type: VarType::Integer,
             new_param_array: false,
+            new_param_matrix: false,
             error: None,
         });
     }
@@ -2777,6 +2897,7 @@ impl FlowApp {
                         new_param_name: String::new(),
                         new_param_type: VarType::Integer,
                         new_param_array: false,
+            new_param_matrix: false,
                         error: None,
                     });
                 }
@@ -2814,7 +2935,13 @@ impl FlowApp {
                             "{} {}{}",
                             p.var_type.label_it(),
                             p.name,
-                            if p.is_array { "[]" } else { "" }
+                            if p.is_matrix {
+                                "[][]"
+                            } else if p.is_array {
+                                "[]"
+                            } else {
+                                ""
+                            }
                         ));
                         if ui.small_button("✕").clicked() {
                             remove_p = Some(i);
@@ -2842,12 +2969,18 @@ impl FlowApp {
                                 ui.selectable_value(&mut fe.new_param_type, vt, vt.label_it());
                             }
                         });
-                    ui.checkbox(&mut fe.new_param_array, "Array");
+                    if ui.checkbox(&mut fe.new_param_array, "Array").clicked() && !fe.new_param_array {
+                        fe.new_param_matrix = false;
+                    }
+                    if ui.checkbox(&mut fe.new_param_matrix, "Matrice 2D").clicked() && fe.new_param_matrix {
+                        fe.new_param_array = true;
+                    }
                     if ui.button("Aggiungi").clicked() && !fe.new_param_name.trim().is_empty() {
                         fe.params.push(Parameter {
                             name: fe.new_param_name.trim().to_string(),
                             var_type: fe.new_param_type,
-                            is_array: fe.new_param_array,
+                            is_array: fe.new_param_array || fe.new_param_matrix,
+                            is_matrix: fe.new_param_matrix,
                         });
                         fe.new_param_name.clear();
                     }

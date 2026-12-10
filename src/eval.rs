@@ -10,6 +10,7 @@ pub enum Value {
     String(String),
     Boolean(bool),
     Array(VarType, Vec<Value>),
+    Matrix(VarType, Vec<Vec<Value>>),
     Unassigned(VarType),
 }
 
@@ -21,6 +22,7 @@ impl Value {
             Self::String(_) => VarType::String,
             Self::Boolean(_) => VarType::Boolean,
             Self::Array(t, _) => *t,
+            Self::Matrix(t, _) => *t,
             Self::Unassigned(t) => *t,
         }
     }
@@ -110,6 +112,16 @@ impl Value {
             Self::Array(_, items) => {
                 let inner: Vec<String> = items.iter().map(|v| v.display_string()).collect();
                 format!("[{}]", inner.join(", "))
+            }
+            Self::Matrix(_, rows) => {
+                let r_str: Vec<String> = rows
+                    .iter()
+                    .map(|row| {
+                        let inner: Vec<String> = row.iter().map(|v| v.display_string()).collect();
+                        format!("[{}]", inner.join(", "))
+                    })
+                    .collect();
+                format!("[{}]", r_str.join(", "))
             }
             Self::Unassigned(_) => "(non assegnata)".into(),
         }
@@ -250,10 +262,17 @@ pub struct ConsoleEntry {
     pub finished_line: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TargetIndex {
+    Scalar,
+    Array1D(usize),
+    Matrix2D(usize, usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct PendingInput {
     pub var_name: String,
-    pub index: Option<usize>,
+    pub index: TargetIndex,
     pub var_type: VarType,
 }
 
@@ -292,7 +311,7 @@ enum ExecFrame {
         return_var: String,
         return_type: Option<VarType>,
         /// Se presente, assegna il risultato della funzione a questa variabile del chiamante
-        assign_target: Option<(String, Option<usize>)>,
+        assign_target: Option<(String, TargetIndex)>,
         body_pushed: bool,
     },
 }
@@ -378,28 +397,48 @@ impl Interpreter {
             .call_stack
             .last_mut()
             .ok_or("Nessuno stack frame attivo.")?;
-        if let Some(idx) = req.index {
-            let entry = frame
-                .get_mut(&req.var_name)
-                .ok_or_else(|| format!("Array '{}' non dichiarato.", req.var_name))?;
-            if let Value::Array(vt, ref mut arr) = entry.value {
-                if idx >= arr.len() {
-                    return Err(format!(
-                        "Indice array {} fuori intervallo (dimensione {}).",
-                        idx,
-                        arr.len()
-                    ));
+        match req.index {
+            TargetIndex::Array1D(idx) => {
+                let entry = frame
+                    .get_mut(&req.var_name)
+                    .ok_or_else(|| format!("Array '{}' non dichiarato.", req.var_name))?;
+                if let Value::Array(vt, ref mut arr) = entry.value {
+                    if idx >= arr.len() {
+                        return Err(format!(
+                            "Indice array {} fuori intervallo (dimensione {}).",
+                            idx,
+                            arr.len()
+                        ));
+                    }
+                    arr[idx] = val.coerce_to(vt)?;
+                } else {
+                    return Err(format!("'{}' non è un array.", req.var_name));
                 }
-                arr[idx] = val.coerce_to(vt)?;
-            } else {
-                return Err(format!("'{}' non è un array.", req.var_name));
             }
-        } else {
-            if let Some(entry) = frame.get_mut(&req.var_name) {
-                let vt = entry.var_type;
-                entry.value = val.coerce_to(vt)?;
-            } else {
-                frame.declare(&req.var_name, req.var_type, val);
+            TargetIndex::Matrix2D(r, c) => {
+                let entry = frame
+                    .get_mut(&req.var_name)
+                    .ok_or_else(|| format!("Matrice '{}' non dichiarata.", req.var_name))?;
+                if let Value::Matrix(vt, ref mut grid) = entry.value {
+                    let rows = grid.len();
+                    let cols = grid.first().map_or(0, Vec::len);
+                    if r >= rows || c >= cols {
+                        return Err(format!(
+                            "Indice matrice [{r}][{c}] fuori intervallo (dimensioni {rows}×{cols})."
+                        ));
+                    }
+                    grid[r][c] = val.coerce_to(vt)?;
+                } else {
+                    return Err(format!("'{}' non è una matrice 2D.", req.var_name));
+                }
+            }
+            TargetIndex::Scalar => {
+                if let Some(entry) = frame.get_mut(&req.var_name) {
+                    let vt = entry.var_type;
+                    entry.value = val.coerce_to(vt)?;
+                } else {
+                    frame.declare(&req.var_name, req.var_type, val);
+                }
             }
         }
         self.console.push(ConsoleEntry {
@@ -690,15 +729,16 @@ impl Interpreter {
                 var_type,
                 is_array,
                 array_size,
+                array_cols,
             } => {
                 if names.is_empty() {
                     let e = "Dichiarazione incompleta: inserisci almeno un nome di variabile.".to_string();
                     self.fail(e.clone());
                     return StepResult::Error(e);
                 }
-                let arr_len = if *is_array {
-                    match self.eval_expr(array_size, program).and_then(|v| v.as_i64()) {
-                        Ok(n) if n > 0 && n <= 100_000 => Some(n as usize),
+                let arr_dims: Option<(usize, Option<usize>)> = if *is_array {
+                    let rows = match self.eval_expr(array_size, program).and_then(|v| v.as_i64()) {
+                        Ok(n) if n > 0 && n <= 100_000 => n as usize,
                         Ok(_) => {
                             let e = "La dimensione dell'array deve essere tra 1 e 100.000.".to_string();
                             self.fail(e.clone());
@@ -708,6 +748,28 @@ impl Interpreter {
                             self.fail(e.clone());
                             return StepResult::Error(e);
                         }
+                    };
+                    if !array_cols.trim().is_empty() {
+                        let cols = match self.eval_expr(array_cols, program).and_then(|v| v.as_i64()) {
+                            Ok(n) if n > 0 && n <= 100_000 => n as usize,
+                            Ok(_) => {
+                                let e = "Il numero di colonne della matrice deve essere tra 1 e 100.000.".to_string();
+                                self.fail(e.clone());
+                                return StepResult::Error(e);
+                            }
+                            Err(e) => {
+                                self.fail(e.clone());
+                                return StepResult::Error(e);
+                            }
+                        };
+                        if rows.saturating_mul(cols) > 100_000 {
+                            let e = "La matrice supera il limite massimo di 100.000 celle.".to_string();
+                            self.fail(e.clone());
+                            return StepResult::Error(e);
+                        }
+                        Some((rows, Some(cols)))
+                    } else {
+                        Some((rows, None))
                     }
                 } else {
                     None
@@ -718,10 +780,15 @@ impl Interpreter {
                         if clean.is_empty() {
                             continue;
                         }
-                        let val = if let Some(len) = arr_len {
-                            Value::Array(*var_type, vec![Value::Unassigned(*var_type); len])
-                        } else {
-                            Value::Unassigned(*var_type)
+                        let val = match arr_dims {
+                            Some((rows, Some(cols))) => Value::Matrix(
+                                *var_type,
+                                vec![vec![Value::Unassigned(*var_type); cols]; rows],
+                            ),
+                            Some((len, None)) => {
+                                Value::Array(*var_type, vec![Value::Unassigned(*var_type); len])
+                            }
+                            None => Value::Unassigned(*var_type),
                         };
                         frame.declare(clean, *var_type, val);
                     }
@@ -732,28 +799,19 @@ impl Interpreter {
                 variable,
                 expression,
             } => {
-                let (var_name, idx_expr) = match parse_target(variable) {
+                let (var_name, idx_exprs) = match parse_target(variable) {
                     Ok(v) => v,
                     Err(e) => {
                         self.fail(e.clone());
                         return StepResult::Error(e);
                     }
                 };
-                let idx = if let Some(ie) = idx_expr {
-                    match self.eval_expr(&ie, program).and_then(|v| v.as_i64()) {
-                        Ok(n) if n >= 0 => Some(n as usize),
-                        Ok(_) => {
-                            let e = "L'indice di un array non può essere negativo.".to_string();
-                            self.fail(e.clone());
-                            return StepResult::Error(e);
-                        }
-                        Err(e) => {
-                            self.fail(e.clone());
-                            return StepResult::Error(e);
-                        }
+                let idx = match self.eval_target_index(&idx_exprs, program) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        self.fail(e.clone());
+                        return StepResult::Error(e);
                     }
-                } else {
-                    None
                 };
                 // Supporto chiamata diretta a funzione utente come RHS (es. y = Doppio(x))
                 if let Some((fname, args)) = parse_direct_call(expression) {
@@ -791,24 +849,19 @@ impl Interpreter {
                 }
             }
             StmtKind::Input { variable } => {
-                let (var_name, idx_expr) = match parse_target(variable) {
+                let (var_name, idx_exprs) = match parse_target(variable) {
                     Ok(v) => v,
                     Err(e) => {
                         self.fail(e.clone());
                         return StepResult::Error(e);
                     }
                 };
-                let idx = if let Some(ie) = idx_expr {
-                    match self.eval_expr(&ie, program).and_then(|v| v.as_i64()) {
-                        Ok(n) if n >= 0 => Some(n as usize),
-                        _ => {
-                            let e = "Indice array non valido nell'istruzione Input.".to_string();
-                            self.fail(e.clone());
-                            return StepResult::Error(e);
-                        }
+                let idx = match self.eval_target_index(&idx_exprs, program) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        self.fail(e.clone());
+                        return StepResult::Error(e);
                     }
-                } else {
-                    None
                 };
                 let var_type = self
                     .call_stack
@@ -974,7 +1027,7 @@ impl Interpreter {
         program: &Program,
         func_idx: usize,
         arg_exprs: &[String],
-        assign_target: Option<(String, Option<usize>)>,
+        assign_target: Option<(String, TargetIndex)>,
     ) -> Result<(), String> {
         let func: &Function = &program.functions[func_idx];
         if arg_exprs.len() != func.params.len() {
@@ -991,7 +1044,7 @@ impl Interpreter {
         }
         let mut new_frame = StackFrame::new(func.name.clone(), func_idx);
         for (param, val) in func.params.iter().zip(evaluated_args) {
-            let coerced = if param.is_array {
+            let coerced = if param.is_array || param.is_matrix {
                 val
             } else {
                 val.coerce_to(param.var_type)?
@@ -1014,41 +1067,90 @@ impl Interpreter {
         Ok(())
     }
 
-    fn assign_scalar(&mut self, name: &str, val: Value) -> Result<(), String> {
-        self.assign_target(name, None, val)
+    fn eval_target_index(
+        &mut self,
+        idx_exprs: &[String],
+        program: &Program,
+    ) -> Result<TargetIndex, String> {
+        match idx_exprs.len() {
+            0 => Ok(TargetIndex::Scalar),
+            1 => {
+                let n = self.eval_expr(&idx_exprs[0], program)?.as_i64()?;
+                if n < 0 {
+                    return Err("L'indice di un array non può essere negativo.".into());
+                }
+                Ok(TargetIndex::Array1D(n as usize))
+            }
+            2 => {
+                let r = self.eval_expr(&idx_exprs[0], program)?.as_i64()?;
+                let c = self.eval_expr(&idx_exprs[1], program)?.as_i64()?;
+                if r < 0 || c < 0 {
+                    return Err("Gli indici di una matrice non possono essere negativi.".into());
+                }
+                Ok(TargetIndex::Matrix2D(r as usize, c as usize))
+            }
+            _ => Err("Sono supportati al massimo 2 indici (vettore 1D o matrice 2D).".into()),
+        }
     }
 
-    fn assign_target(&mut self, name: &str, idx: Option<usize>, val: Value) -> Result<(), String> {
+    fn assign_scalar(&mut self, name: &str, val: Value) -> Result<(), String> {
+        self.assign_target(name, TargetIndex::Scalar, val)
+    }
+
+    fn assign_target(&mut self, name: &str, idx: TargetIndex, val: Value) -> Result<(), String> {
         let frame = self
             .call_stack
             .last_mut()
             .ok_or("Nessuno stack frame attivo.")?;
-        if let Some(i) = idx {
-            let entry = frame
-                .get_mut(name)
-                .ok_or_else(|| format!("Array '{}' non dichiarato.", name))?;
-            if let Value::Array(vt, ref mut arr) = entry.value {
-                if i >= arr.len() {
-                    return Err(format!(
-                        "Indice array {} fuori intervallo (dimensione {}).",
-                        i,
-                        arr.len()
-                    ));
+        match idx {
+            TargetIndex::Array1D(i) => {
+                let entry = frame
+                    .get_mut(name)
+                    .ok_or_else(|| format!("Array '{}' non dichiarato.", name))?;
+                if let Value::Array(vt, ref mut arr) = entry.value {
+                    if i >= arr.len() {
+                        return Err(format!(
+                            "Indice array {} fuori intervallo (dimensione {}).",
+                            i,
+                            arr.len()
+                        ));
+                    }
+                    arr[i] = val.coerce_to(vt)?;
+                    Ok(())
+                } else {
+                    Err(format!("'{}' non è un array.", name))
                 }
-                arr[i] = val.coerce_to(vt)?;
-                Ok(())
-            } else {
-                Err(format!("'{}' non è un array.", name))
             }
-        } else if let Some(entry) = frame.get_mut(name) {
-            let vt = entry.var_type;
-            entry.value = val.coerce_to(vt)?;
-            Ok(())
-        } else {
-            // Comodità didattica: consente assegnazione anche se non ancora dichiarata esplicitamente
-            let vt = val.var_type();
-            frame.declare(name, vt, val);
-            Ok(())
+            TargetIndex::Matrix2D(r, c) => {
+                let entry = frame
+                    .get_mut(name)
+                    .ok_or_else(|| format!("Matrice '{}' non dichiarata.", name))?;
+                if let Value::Matrix(vt, ref mut grid) = entry.value {
+                    let rows = grid.len();
+                    let cols = grid.first().map_or(0, Vec::len);
+                    if r >= rows || c >= cols {
+                        return Err(format!(
+                            "Indice matrice [{r}][{c}] fuori intervallo (dimensioni {rows}×{cols})."
+                        ));
+                    }
+                    grid[r][c] = val.coerce_to(vt)?;
+                    Ok(())
+                } else {
+                    Err(format!("'{}' non è una matrice 2D.", name))
+                }
+            }
+            TargetIndex::Scalar => {
+                if let Some(entry) = frame.get_mut(name) {
+                    let vt = entry.var_type;
+                    entry.value = val.coerce_to(vt)?;
+                    Ok(())
+                } else {
+                    // Comodità didattica: consente assegnazione anche se non ancora dichiarata esplicitamente
+                    let vt = val.var_type();
+                    frame.declare(name, vt, val);
+                    Ok(())
+                }
+            }
         }
     }
 
@@ -1081,25 +1183,54 @@ impl Interpreter {
     }
 }
 
-/// Analizza una destinazione di assegnazione/input: `x` oppure `arr[i + 1]`.
-fn parse_target(raw: &str) -> Result<(String, Option<String>), String> {
+/// Analizza una destinazione di assegnazione/input: `x`, `arr[i + 1]`, oppure `mat[r][c]`.
+fn parse_target(raw: &str) -> Result<(String, Vec<String>), String> {
     let s = raw.trim();
     if s.is_empty() {
         return Err("Nome variabile mancante.".into());
     }
-    if let Some(open) = s.find('[') {
-        if !s.ends_with(']') {
-            return Err("Parentesi quadra di chiusura mancante nell'indice array.".into());
-        }
-        let name = s[..open].trim().to_string();
-        let idx = s[open + 1..s.len() - 1].trim().to_string();
-        if name.is_empty() || idx.is_empty() {
-            return Err("Nome array o indice mancante.".into());
-        }
-        Ok((name, Some(idx)))
-    } else {
-        Ok((s.to_string(), None))
+    let Some(first_open) = s.find('[') else {
+        return Ok((s.to_string(), Vec::new()));
+    };
+    let name = s[..first_open].trim().to_string();
+    if name.is_empty() {
+        return Err("Nome array/matrice mancante.".into());
     }
+    let mut indices = Vec::new();
+    let mut rest = s[first_open..].trim();
+    while !rest.is_empty() {
+        if !rest.starts_with('[') {
+            return Err("Sintassi indice non valida (atteso '[').".into());
+        }
+        let mut depth = 0i32;
+        let mut close_pos = None;
+        for (i, ch) in rest.char_indices() {
+            match ch {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close_pos = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = close_pos else {
+            return Err("Parentesi quadra di chiusura mancante nell'indice.".into());
+        };
+        let idx = rest[1..end].trim().to_string();
+        if idx.is_empty() {
+            return Err("Indice mancante tra le parentesi quadre.".into());
+        }
+        indices.push(idx);
+        rest = rest[end + 1..].trim();
+    }
+    if indices.len() > 2 {
+        return Err("Sono supportati al massimo 2 indici (vettore 1D o matrice 2D).".into());
+    }
+    Ok((name, indices))
 }
 
 /// Riconosce una chiamata diretta del tipo `NomeFunzione(a, b)`.
@@ -1549,16 +1680,46 @@ impl<'a> ExprParser<'a> {
                     _ => {}
                 }
 
-                // Accesso array: arr[idx]
+                // Accesso array/matrice: arr[idx] oppure mat[r][c]
                 if matches!(self.peek(), Some(Tok::LBracket)) {
                     self.pos += 1;
-                    let idx_val = self.parse_or()?.as_i64()?;
+                    let idx1 = self.parse_or()?.as_i64()?;
                     if !matches!(self.peek(), Some(Tok::RBracket)) {
-                        return Err(format!("Manca ']' nell'accesso all'array {name}."));
+                        return Err(format!("Manca ']' nell'accesso a {name}."));
                     }
                     self.pos += 1;
-                    if idx_val < 0 {
-                        return Err("Indice array negativo.".into());
+                    if idx1 < 0 {
+                        return Err("Indice negativo.".into());
+                    }
+                    // Controlla se segue un secondo indice `[c]` per Matrice 2D
+                    if matches!(self.peek(), Some(Tok::LBracket)) {
+                        self.pos += 1;
+                        let idx2 = self.parse_or()?.as_i64()?;
+                        if !matches!(self.peek(), Some(Tok::RBracket)) {
+                            return Err(format!("Manca ']' nel secondo indice della matrice {name}."));
+                        }
+                        self.pos += 1;
+                        if idx2 < 0 {
+                            return Err("Indice di colonna negativo.".into());
+                        }
+                        let entry = self
+                            .interp
+                            .call_stack
+                            .last()
+                            .and_then(|f| f.get(&name))
+                            .ok_or_else(|| format!("Matrice '{name}' non dichiarata."))?;
+                        if let Value::Matrix(_, grid) = &entry.value {
+                            let r = idx1 as usize;
+                            let c = idx2 as usize;
+                            let rows = grid.len();
+                            let cols = grid.first().map_or(0, Vec::len);
+                            return grid.get(r).and_then(|row| row.get(c)).cloned().ok_or_else(|| {
+                                format!(
+                                    "Indice [{r}][{c}] fuori intervallo per '{name}' (dimensioni {rows}×{cols})."
+                                )
+                            });
+                        }
+                        return Err(format!("'{name}' non è una matrice 2D."));
                     }
                     let entry = self
                         .interp
@@ -1567,7 +1728,7 @@ impl<'a> ExprParser<'a> {
                         .and_then(|f| f.get(&name))
                         .ok_or_else(|| format!("Array '{name}' non dichiarato."))?;
                     if let Value::Array(_, items) = &entry.value {
-                        let i = idx_val as usize;
+                        let i = idx1 as usize;
                         return items.get(i).cloned().ok_or_else(|| {
                             format!(
                                 "Indice {i} fuori intervallo per '{name}' (dimensione {}).",
@@ -1714,7 +1875,30 @@ impl<'a> ExprParser<'a> {
                 need(1)?;
                 match &args[0] {
                     Value::Array(_, items) => Ok(Value::Integer(items.len() as i64)),
-                    _ => Err("Size(a) richiede un array.".into()),
+                    Value::Matrix(_, grid) => {
+                        let rows = grid.len();
+                        let cols = grid.first().map_or(0, Vec::len);
+                        Ok(Value::Integer((rows * cols) as i64))
+                    }
+                    _ => Err("Size(a) richiede un array o una matrice.".into()),
+                }
+            }
+            "rows" | "righe" => {
+                need(1)?;
+                match &args[0] {
+                    Value::Matrix(_, grid) => Ok(Value::Integer(grid.len() as i64)),
+                    Value::Array(_, items) => Ok(Value::Integer(items.len() as i64)),
+                    _ => Err("Rows(m) richiede una matrice 2D.".into()),
+                }
+            }
+            "cols" | "colonne" => {
+                need(1)?;
+                match &args[0] {
+                    Value::Matrix(_, grid) => {
+                        let cols = grid.first().map_or(0, Vec::len);
+                        Ok(Value::Integer(cols as i64))
+                    }
+                    _ => Err("Cols(m) richiede una matrice 2D.".into()),
                 }
             }
             _ => {
@@ -1737,7 +1921,11 @@ impl<'a> ExprParser<'a> {
                     sub.rng_state = self.interp.rng_state;
                     let mut frame = StackFrame::new(func.name.clone(), fidx);
                     for (p, v) in func.params.iter().zip(args.iter().cloned()) {
-                        let coerced = if p.is_array { v } else { v.coerce_to(p.var_type)? };
+                        let coerced = if p.is_array || p.is_matrix {
+                            v
+                        } else {
+                            v.coerce_to(p.var_type)?
+                        };
                         frame.declare(&p.name, p.var_type, coerced);
                     }
                     if let Some(rt) = func.return_type {
@@ -1892,6 +2080,7 @@ mod tests {
                 name: "x".into(),
                 var_type: VarType::Integer,
                 is_array: false,
+                is_matrix: false,
             }],
             return_type: Some(VarType::Integer),
             return_var: "ris".into(),
@@ -1921,6 +2110,7 @@ mod tests {
                     var_type: VarType::Integer,
                     is_array: true,
                     array_size: "3".into(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -1937,6 +2127,7 @@ mod tests {
                     var_type: VarType::Integer,
                     is_array: false,
                     array_size: String::new(),
+                    array_cols: String::new(),
                 },
             ),
             Statement::new(
@@ -2011,5 +2202,11 @@ mod tests {
 
         let out_avg = run_with_inputs(&Program::example_array_average(), &["3", "6", "8", "10"]);
         assert_eq!(out_avg.last().unwrap(), "La media dei voti è: 8.0");
+
+        let out_mat = run_with_inputs(&Program::example_matrix_2d(), &[]);
+        assert_eq!(
+            out_mat.last().unwrap(),
+            "Somma diagonale principale (3x3): 14"
+        );
     }
 }

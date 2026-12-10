@@ -107,8 +107,8 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name == 'main' && 'v0.4.0' || github.ref_name }}
-          name: FlowgoCraft ${{ github.ref_name == 'main' && 'v0.4.0' || github.ref_name }}
+          tag_name: ${{ github.ref_name == 'main' && 'v0.5.0' || github.ref_name }}
+          name: FlowgoCraft ${{ github.ref_name == 'main' && 'v0.5.0' || github.ref_name }}
           body: |
             ## Installazione rapida (Windows, macOS e Linux)
 
@@ -127,10 +127,12 @@ jobs:
             2. **Installazione completa** (icona + `.desktop` nel menu e Scrivania + associazione `.fprg`): `./install.sh`.
             3. **Portable**: `./flowgocraft`.
 
-            ### Novità v0.4.0 — Benvenuto **FlowgoCraft**!
-            - **Nuovo nome ufficiale: FlowgoCraft** — identità propria, compatibile al 100% con i file `.fprg` di Flowgorithm v3.
-            - **Nuova icona Rust-crafted**: design metallico nei colori tipici di Rust (rame, ruggine e ferro forgiato) integrato su Windows, macOS e Linux.
-            - **Release native per tutti e 3 i sistemi operativi** + **Modalità Verifica (`--exam`)** per laboratori e verifiche in classe.
+            ### Novità v0.5.0 — Matrici 2D native!
+            - **Supporto completo alle Matrici 2D**: dichiarazione `Intero mat[r][c]` (anche con dimensioni dinamiche), accesso `mat[i][j]` in assegnazione, espressioni e `Leggi`, funzioni `Rows(m)` / `Cols(m)` / `Size(m)` e parametri matrice nelle funzioni utente.
+            - **Tabella griglia 2D nella Finestra Variabili**: visualizza le celle righe × colonne in tempo reale durante l'esecuzione passo-passo.
+            - **Codifica e importazione C++ per matrici 2D**: genera codice nativo in Python, C++, Java, JS, C# e Pseudocodice, e importa `int m[r][c]` da `.cpp`.
+            - **Retrocompatibilità `.fprg` al 100%**: senza matrici, l'XML generato resta identico allo standard Flowgorithm v3.
+            - **Nuovo esempio pronto**: *Matrice 2D (Diagonale 3×3)* + screenshot ufficiali nel README.
           files: |
             artifacts/flowgocraft-linux-x86_64.tar.gz
             artifacts/flowgocraft-windows-x86_64.zip

@@ -90,12 +90,13 @@ done
 
 ---
 
-## 5. Esempi pronti per il biennio
+## 5. Esempi pronti per il biennio e triennio
 
-Nel menu `File → Esempi pronti` (disponibile fuori dalla Modalità Verifica) sono già inclusi 5 esercizi classici pronti da proiettare alla LIM:
+Nel menu `File → Esempi pronti` (disponibile fuori dalla Modalità Verifica) sono già inclusi 6 esercizi classici pronti da proiettare alla LIM:
 
 1. **Pari o Dispari** (`Se / Else` e operatore modulo `%`)
 2. **Somma dei primi N numeri** (ciclo `Per` + accumulatore)
 3. **Massimo di N numeri** (ciclo `Per` + selezione `Se` annidata)
 4. **Media voti con Array 1D** (dichiarazione array dinamico, caricamento e somma)
-5. **Stella con Grafica Tartaruga** (pensiero computazionale e geometria)
+5. **Matrice 2D (Diagonale 3×3)** (dichiarazione `Intero mat[3][3]`, doppi cicli con `Rows(mat)` / `Cols(mat)` e griglia Variabili 2D)
+6. **Stella con Grafica Tartaruga** (pensiero computazionale e geometria)

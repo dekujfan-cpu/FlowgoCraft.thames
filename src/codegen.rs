@@ -205,7 +205,13 @@ fn emit_function(func: &Function, lang: CodeLang, lines: &mut Vec<CodeLine>) {
                     .params
                     .iter()
                     .map(|p| {
-                        let arr = if p.is_array { "[]" } else { "" };
+                        let arr = if p.is_matrix {
+                            "[][]"
+                        } else if p.is_array {
+                            "[]"
+                        } else {
+                            ""
+                        };
                         format!("{}{} {}", type_name(p.var_type, lang), arr, p.name)
                     })
                     .collect();
@@ -245,7 +251,13 @@ fn emit_function(func: &Function, lang: CodeLang, lines: &mut Vec<CodeLine>) {
                     .params
                     .iter()
                     .map(|p| {
-                        let arr = if p.is_array { "[]" } else { "" };
+                        let arr = if p.is_matrix {
+                            "[][]"
+                        } else if p.is_array {
+                            "[]"
+                        } else {
+                            ""
+                        };
                         format!("{}{} {}", type_name(p.var_type, lang), arr, p.name)
                     })
                     .collect();
@@ -311,45 +323,63 @@ fn emit_stmts(stmts: &[Statement], lang: CodeLang, indent: usize, lines: &mut Ve
                 var_type,
                 is_array,
                 array_size,
+                array_cols,
             } => {
                 let joined = names.join(", ");
+                let is_mat = *is_array && !array_cols.trim().is_empty();
+                let r = array_size.trim();
+                let c = array_cols.trim();
                 let line = match lang {
                     CodeLang::Python => {
-                        if *is_array {
-                            format!("{pad}{joined} = [None] * ({})", array_size.trim())
+                        if is_mat {
+                            format!("{pad}{joined} = [[None] * ({c}) for _ in range({r})]")
+                        } else if *is_array {
+                            format!("{pad}{joined} = [None] * ({r})")
                         } else {
                             format!("{pad}# {}: {joined}", var_type.label_it())
                         }
                     }
                     CodeLang::JavaScript => {
-                        if *is_array {
-                            format!("{pad}let {joined} = new Array({});", array_size.trim())
+                        if is_mat {
+                            format!(
+                                "{pad}let {joined} = Array.from({{ length: {r} }}, () => new Array({c}));"
+                            )
+                        } else if *is_array {
+                            format!("{pad}let {joined} = new Array({r});")
                         } else {
                             format!("{pad}let {joined};")
                         }
                     }
                     CodeLang::Cpp => {
                         let t = type_name(*var_type, lang);
-                        if *is_array {
-                            format!("{pad}{t} {joined}[{}];", array_size.trim())
+                        if is_mat {
+                            format!("{pad}{t} {joined}[{r}][{c}];")
+                        } else if *is_array {
+                            format!("{pad}{t} {joined}[{r}];")
                         } else {
                             format!("{pad}{t} {joined};")
                         }
                     }
                     CodeLang::Java | CodeLang::CSharp => {
                         let t = type_name(*var_type, lang);
-                        if *is_array {
-                            format!("{pad}{t}[] {joined} = new {t}[{}];", array_size.trim())
+                        if is_mat {
+                            format!("{pad}{t}[][] {joined} = new {t}[{r}][{c}];")
+                        } else if *is_array {
+                            format!("{pad}{t}[] {joined} = new {t}[{r}];")
                         } else {
                             format!("{pad}{t} {joined};")
                         }
                     }
                     CodeLang::Pseudocode => {
-                        if *is_array {
+                        if is_mat {
                             format!(
-                                "{pad}Dichiara Array {} {joined}[{}]",
-                                var_type.label_it(),
-                                array_size.trim()
+                                "{pad}Dichiara Matrice {} {joined}[{r}][{c}]",
+                                var_type.label_it()
+                            )
+                        } else if *is_array {
+                            format!(
+                                "{pad}Dichiara Array {} {joined}[{r}]",
+                                var_type.label_it()
                             )
                         } else {
                             format!("{pad}Dichiara {} {joined}", var_type.label_it())
